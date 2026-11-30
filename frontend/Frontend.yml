@@ -1,0 +1,22 @@
+version: '3'
+
+tasks:
+  clean:
+    desc: 'Clean Frontend Build'
+    dir: frontend
+    cmds:
+      - cmd: rm -rf build 2>/dev/null
+        ignore_error: true
+        silent: true
+
+  build:
+    desc: 'Build Browser App'
+    dir: frontend
+    cmds:
+      - pnpm run build
+    sources:
+      - src/**/*
+      - svelte.config.js
+      - static/**/*
+    generates:
+      - build/*

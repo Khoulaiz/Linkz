@@ -1,0 +1,192 @@
+// Package linkz parses and validates linkz bookmark files.
+package linkz
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/santhosh-tekuri/jsonschema/v6"
+	"golang.org/x/text/language"
+	"golang.org/x/text/message"
+
+	"linkz/internal/schema"
+)
+
+const schemaURL = "linkz_file.json"
+
+var (
+	// ErrInvalidJSON is returned when a linkz file is not well-formed JSON.
+	ErrInvalidJSON = errors.New("invalid JSON")
+	// ErrSchemaViolation is returned when a linkz file does not match the schema.
+	ErrSchemaViolation = errors.New("does not match the linkz file schema")
+)
+
+// File is the top-level structure of a linkz file. See schema.LinkzFileJSON.
+type File struct {
+	Bookmarks []Bookmark `json:"bookmarks"`
+}
+
+// Bookmark is a single bookmark, or a group of bookmarks when Children is set.
+type Bookmark struct {
+	GUID      string     `json:"guid,omitempty"`
+	Title     string     `json:"title,omitempty"`
+	URL       string     `json:"url,omitempty"`
+	Notes     string     `json:"notes,omitempty"`
+	Tags      []string   `json:"tags,omitempty"`
+	CreatedAt time.Time  `json:"created_at,omitzero"`
+	UpdatedAt time.Time  `json:"updated_at,omitzero"`
+	Children  []Bookmark `json:"children,omitempty"`
+}
+
+// Problem describes a single location in a linkz file that violates the schema.
+type Problem struct {
+	// Line and Column are 1-based and point at the offending JSON value.
+	Line, Column int
+	// Pointer is the JSON pointer of the offending value, e.g. "/bookmarks/0".
+	Pointer string
+	Message string
+}
+
+// ValidationError lists all schema violations found in a linkz file.
+// It matches ErrSchemaViolation with errors.Is.
+type ValidationError struct {
+	Name     string
+	Problems []Problem
+}
+
+func (e *ValidationError) Error() string {
+	var sb strings.Builder
+	fmt.Fprintf(&sb, "%s %s:", e.Name, ErrSchemaViolation)
+	for _, p := range e.Problems {
+		fmt.Fprintf(&sb, "\n  %s:%d:%d: at %q: %s", e.Name, p.Line, p.Column, p.Pointer, p.Message)
+	}
+	return sb.String()
+}
+
+// Is reports whether target is ErrSchemaViolation.
+func (e *ValidationError) Is(target error) bool { return target == ErrSchemaViolation }
+
+// compiledSchema compiles the embedded schema once. It is safe for concurrent use.
+var compiledSchema = sync.OnceValues(func() (*jsonschema.Schema, error) {
+	doc, err := jsonschema.UnmarshalJSON(bytes.NewReader(schema.LinkzFileJSON))
+	if err != nil {
+		return nil, fmt.Errorf("unmarshal schema: %w", err)
+	}
+	c := jsonschema.NewCompiler()
+	c.AssertFormat()
+	if err := c.AddResource(schemaURL, doc); err != nil {
+		return nil, fmt.Errorf("add schema resource: %w", err)
+	}
+	sch, err := c.Compile(schemaURL)
+	if err != nil {
+		return nil, fmt.Errorf("compile schema: %w", err)
+	}
+	return sch, nil
+})
+
+// Parse validates data against the linkz file schema and decodes it. name
+// identifies the file in error messages. A schema violation is reported as a
+// *ValidationError; malformed JSON wraps ErrInvalidJSON.
+func Parse(name string, data []byte) (*File, error) {
+	sch, err := compiledSchema()
+	if err != nil {
+		return nil, err
+	}
+
+	inst, err := decodeInstance(name, data)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := sch.Validate(inst); err != nil {
+		var verr *jsonschema.ValidationError
+		if !errors.As(err, &verr) {
+			return nil, fmt.Errorf("validate %s: %w", name, err)
+		}
+		return nil, &ValidationError{Name: name, Problems: problems(data, verr)}
+	}
+
+	var f File
+	if err := json.Unmarshal(data, &f); err != nil {
+		return nil, fmt.Errorf("decode %s: %w", name, err)
+	}
+	return &f, nil
+}
+
+// decodeInstance decodes data into a generic value for schema validation,
+// keeping number precision. Errors carry the line and column of the problem.
+func decodeInstance(name string, data []byte) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		var serr *json.SyntaxError
+		switch {
+		case errors.As(err, &serr):
+			// Offset points just past the offending byte.
+			line, col := lineCol(data, max(int(serr.Offset)-1, 0))
+			return nil, fmt.Errorf("%s:%d:%d: %w: %s", name, line, col, ErrInvalidJSON, serr.Error())
+		case errors.Is(err, io.EOF), errors.Is(err, io.ErrUnexpectedEOF):
+			line, col := lineCol(data, len(data))
+			return nil, fmt.Errorf("%s:%d:%d: %w: unexpected end of file", name, line, col, ErrInvalidJSON)
+		default:
+			return nil, fmt.Errorf("%s: %w: %w", name, ErrInvalidJSON, err)
+		}
+	}
+	if off := skipSpace(data, int(dec.InputOffset())); off < len(data) {
+		line, col := lineCol(data, off)
+		return nil, fmt.Errorf("%s:%d:%d: %w: unexpected data after top-level value", name, line, col, ErrInvalidJSON)
+	}
+	return v, nil
+}
+
+// problems flattens the leaf causes of verr into Problems sorted by position.
+func problems(data []byte, verr *jsonschema.ValidationError) []Problem {
+	p := message.NewPrinter(language.English)
+	var out []Problem
+	var walk func(e *jsonschema.ValidationError)
+	walk = func(e *jsonschema.ValidationError) {
+		if len(e.Causes) > 0 {
+			for _, c := range e.Causes {
+				walk(c)
+			}
+			return
+		}
+		line, col := lineCol(data, valueOffset(data, e.InstanceLocation))
+		out = append(out, Problem{
+			Line:    line,
+			Column:  col,
+			Pointer: jsonPointer(e.InstanceLocation),
+			Message: e.ErrorKind.LocalizedString(p),
+		})
+	}
+	walk(verr)
+
+	slices.SortStableFunc(out, func(a, b Problem) int {
+		if a.Line != b.Line {
+			return a.Line - b.Line
+		}
+		return a.Column - b.Column
+	})
+	return out
+}
+
+func jsonPointer(path []string) string {
+	if len(path) == 0 {
+		return "/"
+	}
+	r := strings.NewReplacer("~", "~0", "/", "~1")
+	var sb strings.Builder
+	for _, tok := range path {
+		sb.WriteByte('/')
+		sb.WriteString(r.Replace(tok))
+	}
+	return sb.String()
+}

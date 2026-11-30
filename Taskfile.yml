@@ -1,0 +1,38 @@
+version: '3'
+
+includes:
+  frontend: frontend/Frontend.yml
+
+tasks:
+  clean:
+    desc: 'Clean Backend Build'
+    cmds:
+      - cmd: rm -rf dist 2>/dev/null
+        ignore_error: true
+        silent: true
+
+  cleanAll:
+    desc: 'Clean all'
+    deps: [clean, frontend:clean]
+
+  build:
+    desc: Build the frontend and linkz executable into dist/
+    deps: [frontend:build]
+    cmds:
+      - mkdir -p dist
+      - go build -o dist/linkz ./cmd/linkz
+
+  mocks:
+    desc: 'Generate Backend Mocks (mockery installation needed)'
+    cmds:
+      - mockery
+
+  test:
+    desc: Run all tests
+    cmds:
+      - go test -race -v ./...
+
+  default:
+    desc: List all tasks
+    cmds:
+      - task -l

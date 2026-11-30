@@ -1,0 +1,63 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "definitions": {
+    "bookmark": {
+      "type": "object",
+      "properties": {
+        "guid": {
+          "type": "string",
+          "pattern": "[0-9a-v]{20}",
+          "description": "Unique xid (https://github.com/rs/xid)"
+        },
+        "title": {"type": "string"},
+        "url": {"type": "string"},
+        "notes": {"type": "string"},
+        "tags": {
+          "type": "array",
+          "items": {"type": "string"},
+          "description": "Free-form labels for filtering and searching bookmarks"
+        },
+        "created_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+          "description": "Creation time as an RFC 3339 date-time with time zone, in the form YYYY-MM-DDThh:mm:ss[.fraction](Z|±hh:mm) with uppercase T and Z, e.g. 2024-01-02T03:04:05Z or 2024-01-02T04:04:05.5+01:00. Values are validated: impossible dates or times (like 2024-02-30 or 25:00:00) are rejected; leap seconds (:60) are not supported."
+        },
+        "updated_at": {
+          "type": "string",
+          "format": "date-time",
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-5][0-9](\\.[0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$",
+          "description": "Last modification time as an RFC 3339 date-time with time zone, in the form YYYY-MM-DDThh:mm:ss[.fraction](Z|±hh:mm) with uppercase T and Z, e.g. 2024-01-02T03:04:05Z or 2024-01-02T04:04:05.5+01:00. Values are validated: impossible dates or times (like 2024-02-30 or 25:00:00) are rejected; leap seconds (:60) are not supported."
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "$ref": "#/definitions/bookmark"
+          },
+          "minItems": 1
+        }
+      },
+      "anyOf": [
+        {
+          "required": ["url"]
+        },
+        {
+          "required": ["children"]
+        }
+      ]
+    }
+  },
+  "title": "Linkz Bookmark File Schema",
+  "type": "object",
+  "properties": {
+    "bookmarks": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "$ref": "#/definitions/bookmark"
+      }
+    }
+  },
+  "required": ["bookmarks"]
+}

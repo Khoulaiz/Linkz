@@ -1,0 +1,22 @@
+{
+  "bookmarks": [
+    {
+      "title": "Google",
+      "url": "https://google.com",
+      "notes": "Bookmarks can be groups",
+      "tags": ["google"],
+      "children": [
+        {
+          "title": "Mail",
+          "url": "https://mail.google.com",
+          "tags": ["mail"]
+        },
+        {
+          "title": "Translate",
+          "url": "https://translate.google.com",
+          "tags": ["translate","language"]
+        }
+      ]
+    }
+  ]
+}

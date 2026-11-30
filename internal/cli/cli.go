@@ -1,0 +1,225 @@
+// Package cli implements the linkz command-line interface.
+package cli
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	iofs "io/fs"
+	"log/slog"
+	"net"
+	"os"
+	"path/filepath"
+	"strings"
+
+	"github.com/peterbourgon/ff/v4"
+	"github.com/peterbourgon/ff/v4/ffhelp"
+	"github.com/peterbourgon/ff/v4/fftoml"
+
+	"linkz/internal/example"
+	"linkz/internal/schema"
+	"linkz/internal/server"
+)
+
+const defaultConfigPath = "~/.config/linkz/config.toml"
+
+var (
+	// ErrExampleAndSchema is returned when -example and -schema are both set.
+	ErrExampleAndSchema = errors.New("-example and -schema cannot be used together")
+	// ErrMissingArgument is returned when neither an argument nor linkz_file is given.
+	ErrMissingArgument = errors.New("missing argument: provide an argument or set linkz_file in config")
+	// ErrTooManyArguments is returned when more than one positional argument is given.
+	ErrTooManyArguments = errors.New("too many arguments")
+	// ErrUnsupportedConfigOption is returned for command-line-only options found in the config file.
+	ErrUnsupportedConfigOption = errors.New("config option is not supported")
+)
+
+// options holds the values parsed from the command line and config file.
+type options struct {
+	configPath  string
+	showExample bool
+	showSchema  bool
+	port        portValue
+	// linkzFile is only settable from the config file.
+	linkzFile string
+}
+
+// Run executes the linkz CLI with the given arguments and output streams,
+// returning a process exit code. Unless -example or -schema is given, Run
+// starts a web server and blocks until ctx is cancelled, then shuts the
+// server down gracefully. Logs are written to stderr.
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	logger := slog.New(slog.NewTextHandler(stderr, nil))
+
+	var opts options
+	cmd := newCommand(&opts, stdout, logger)
+
+	if err := parseArgs(cmd, &opts, args); err != nil {
+		if errors.Is(err, ff.ErrHelp) {
+			if _, err := fmt.Fprintf(stdout, "%s\n", ffhelp.Command(cmd)); err != nil {
+				fmt.Fprintf(stderr, "error: write help: %v\n", err)
+				return 1
+			}
+			return 0
+		}
+		fmt.Fprintf(stderr, "%s\nerror: %v\n", ffhelp.Command(cmd), err)
+		return 1
+	}
+
+	if err := cmd.Run(ctx); err != nil {
+		fmt.Fprintf(stderr, "%s\nerror: %v\n", ffhelp.Command(cmd), err)
+		return 1
+	}
+
+	return 0
+}
+
+// newCommand builds the linkz command, binding its flags to opts.
+func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Command {
+	opts.port = DefaultPort
+
+	stdFS := flag.NewFlagSet("linkz", flag.ContinueOnError)
+	stdFS.StringVar(&opts.configPath, "config", defaultConfigPath, "path to config file")
+	stdFS.BoolVar(&opts.showExample, "example", false, "print example linkz.json to stdout")
+	stdFS.BoolVar(&opts.showSchema, "schema", false, "print the JSON schema for linkz files to stdout")
+	stdFS.Var(&opts.port, "port", "TCP port for the web server (1-65535); overrides port in config")
+
+	return &ff.Command{
+		Name:  "linkz",
+		Usage: "linkz [FLAGS] [<ARG>]",
+		Flags: ff.NewFlagSetFrom("linkz", stdFS),
+		Exec: func(ctx context.Context, posArgs []string) error {
+			if opts.showExample && opts.showSchema {
+				return ErrExampleAndSchema
+			}
+			if opts.showExample {
+				if _, err := stdout.Write(example.LinkzJSON); err != nil {
+					return fmt.Errorf("write example: %w", err)
+				}
+				return nil
+			}
+			if opts.showSchema {
+				if _, err := stdout.Write(schema.LinkzFileJSON); err != nil {
+					return fmt.Errorf("write schema: %w", err)
+				}
+				return nil
+			}
+
+			if len(posArgs) > 1 {
+				return fmt.Errorf("%w: expected at most 1 argument, got %d", ErrTooManyArguments, len(posArgs))
+			}
+
+			target := opts.linkzFile
+			if len(posArgs) == 1 {
+				target = posArgs[0]
+			}
+			if target == "" {
+				return ErrMissingArgument
+			}
+
+			file, err := loadLinkzFile(target)
+			if err != nil {
+				return err
+			}
+			data, err := json.Marshal(file)
+			if err != nil {
+				return fmt.Errorf("encode linkz file: %w", err)
+			}
+			logger.Info("loaded linkz file", "path", target, "bookmarks", len(file.Bookmarks))
+
+			return serve(ctx, uint16(opts.port), fmt.Sprintf("Hello %s\n", target), data, logger)
+		},
+	}
+}
+
+// serve runs the web server on localhost:port until ctx is cancelled. data
+// is the JSON document served under /data.
+func serve(ctx context.Context, port uint16, greeting string, data []byte, logger *slog.Logger) error {
+	addr := net.JoinHostPort("localhost", fmt.Sprint(port))
+	var lc net.ListenConfig
+	ln, err := lc.Listen(ctx, "tcp", addr)
+	if err != nil {
+		return fmt.Errorf("listen on %s: %w", addr, err)
+	}
+	if err := server.Serve(ctx, ln, server.NewHandler(greeting, data, logger), logger); err != nil {
+		return fmt.Errorf("run server: %w", err)
+	}
+	return nil
+}
+
+// parseArgs parses args and the config file into opts. Flags given on the
+// command line take precedence over settings in the config file.
+func parseArgs(cmd *ff.Command, opts *options, args []string) error {
+	parseTOMLConfig := func(r io.Reader, set func(name, value string) error) error {
+		return fftoml.Parse(r, func(name, value string) error {
+			switch name {
+			case "linkz_file":
+				opts.linkzFile = value
+				return nil
+			case "example", "schema":
+				return fmt.Errorf("%w: %q", ErrUnsupportedConfigOption, name)
+			default:
+				return set(name, value)
+			}
+		})
+	}
+
+	err := cmd.Parse(
+		args,
+		ff.WithConfigFileFlag("config"),
+		ff.WithConfigFileParser(parseTOMLConfig),
+		ff.WithConfigAllowMissingFile(),
+		ff.WithFilesystem(expandHomeFS{}),
+	)
+	if err != nil {
+		return err
+	}
+
+	// Ensure an explicitly provided -config file actually exists, while still
+	// allowing the default ~/.config/linkz/config.toml to be absent.
+	if cfgFlag, ok := cmd.Flags.GetFlag("config"); ok && cfgFlag.IsSet() {
+		resolved, err := expandHome(opts.configPath)
+		if err != nil {
+			return err
+		}
+		if _, err := os.Stat(resolved); err != nil {
+			return fmt.Errorf("config file: %w", err)
+		}
+	}
+
+	return nil
+}
+
+// expandHomeFS is an fs.FS that opens files from the OS filesystem after
+// expanding a leading "~" to the user's home directory. It is stateless and
+// safe for concurrent use.
+type expandHomeFS struct{}
+
+func (expandHomeFS) Open(name string) (iofs.File, error) {
+	resolved, err := expandHome(name)
+	if err != nil {
+		return nil, err
+	}
+	f, err := os.Open(resolved)
+	if err != nil {
+		return nil, fmt.Errorf("open config: %w", err)
+	}
+	return f, nil
+}
+
+func expandHome(path string) (string, error) {
+	if path != "~" && !strings.HasPrefix(path, "~/") && !strings.HasPrefix(path, "~"+string(filepath.Separator)) {
+		return path, nil
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		return "", fmt.Errorf("expand home directory: %w", err)
+	}
+	if path == "~" {
+		return home, nil
+	}
+	return filepath.Join(home, path[2:]), nil
+}

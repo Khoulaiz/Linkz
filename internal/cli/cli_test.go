@@ -1,0 +1,639 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"io"
+	"log/slog"
+	"net"
+	"net/http"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// defaultConfigFile is the default config location relative to HOME.
+const defaultConfigFile = ".config/linkz/config.toml"
+
+type runResult struct {
+	code   int
+	stdout string
+	stderr string
+}
+
+// setupHome sets HOME to a fresh temporary directory, writes files (paths
+// relative to HOME) into it, and returns args with every "{home}" replaced
+// by that directory.
+func setupHome(t *testing.T, files map[string]string, args []string) []string {
+	t.Helper()
+
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+
+	for rel, content := range files {
+		path := filepath.Join(home, filepath.FromSlash(rel))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+	}
+
+	resolved := make([]string, len(args))
+	for i, arg := range args {
+		resolved[i] = strings.ReplaceAll(arg, "{home}", home)
+	}
+	return resolved
+}
+
+// runCLI runs Run in an isolated HOME; see setupHome.
+func runCLI(t *testing.T, files map[string]string, args ...string) runResult {
+	t.Helper()
+
+	resolved := setupHome(t, files, args)
+
+	var stdout, stderr bytes.Buffer
+	code := Run(t.Context(), resolved, &stdout, &stderr)
+
+	return runResult{code: code, stdout: stdout.String(), stderr: stderr.String()}
+}
+
+// freePort returns a TCP port on localhost that was free a moment ago.
+func freePort(t *testing.T) int {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "localhost:0")
+	require.NoError(t, err)
+	port := ln.Addr().(*net.TCPAddr).Port
+	require.NoError(t, ln.Close())
+	return port
+}
+
+// httpGet polls url until the server answers or the deadline passes, and
+// returns the response status code and body.
+func httpGet(t *testing.T, url string) (int, string) {
+	t.Helper()
+
+	client := &http.Client{Timeout: time.Second}
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+		require.NoError(t, err)
+		resp, err := client.Do(req)
+		if err == nil {
+			body, readErr := io.ReadAll(resp.Body)
+			require.NoError(t, resp.Body.Close())
+			require.NoError(t, readErr)
+			return resp.StatusCode, string(body)
+		}
+		if time.Now().After(deadline) {
+			require.NoError(t, err, "server did not come up")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+// parseCLI parses args and config in an isolated HOME; see setupHome.
+func parseCLI(t *testing.T, files map[string]string, args ...string) (options, error) {
+	t.Helper()
+
+	resolved := setupHome(t, files, args)
+
+	var opts options
+	cmd := newCommand(&opts, io.Discard, slog.New(slog.DiscardHandler))
+	err := parseArgs(cmd, &opts, resolved)
+	return opts, err
+}
+
+func TestRun(t *testing.T) {
+	tests := []struct {
+		name     string
+		files    map[string]string
+		args     []string
+		wantCode int
+		// wantStderr must be contained in stderr.
+		wantStderr string
+	}{
+		{
+			name:       "no arguments",
+			wantCode:   1,
+			wantStderr: "missing argument",
+		},
+		{
+			name:       "two arguments",
+			args:       []string{"one", "two"},
+			wantCode:   1,
+			wantStderr: "expected at most 1 argument",
+		},
+		{
+			name:       "unknown flag",
+			args:       []string{"-unknown", "world"},
+			wantCode:   1,
+			wantStderr: "unknown flag",
+		},
+		{
+			name:       "linkz_file is not a CLI flag",
+			args:       []string{"-linkz_file", "world"},
+			wantCode:   1,
+			wantStderr: "unknown flag",
+		},
+		{
+			name:       "default config with invalid TOML",
+			files:      map[string]string{defaultConfigFile: "invalid = [\n"},
+			args:       []string{"gopher"},
+			wantCode:   1,
+			wantStderr: "error:",
+		},
+		{
+			name:       "default config with unknown key",
+			files:      map[string]string{defaultConfigFile: "unknown_key = \"value\"\n"},
+			args:       []string{"gopher"},
+			wantCode:   1,
+			wantStderr: "unknown_key",
+		},
+		{
+			name:       "explicit -config with missing file",
+			args:       []string{"-config", "{home}/missing.toml", "tester"},
+			wantCode:   1,
+			wantStderr: "no such file or directory",
+		},
+		{
+			name:       "empty linkz_file in config still requires argument",
+			files:      map[string]string{defaultConfigFile: "linkz_file = \"\"\n"},
+			wantCode:   1,
+			wantStderr: "missing argument",
+		},
+		{
+			name:       "two CLI arguments fail even when linkz_file is set",
+			files:      map[string]string{defaultConfigFile: "linkz_file = \"from-config\"\n"},
+			args:       []string{"one", "two"},
+			wantCode:   1,
+			wantStderr: "expected at most 1 argument",
+		},
+		{
+			name:       "example and schema cannot be combined",
+			args:       []string{"-example", "-schema"},
+			wantCode:   1,
+			wantStderr: "cannot be used together",
+		},
+		{
+			name:       "example is rejected in config file",
+			files:      map[string]string{defaultConfigFile: "example = true\n"},
+			args:       []string{"world"},
+			wantCode:   1,
+			wantStderr: "not supported",
+		},
+		{
+			name:       "schema is rejected in config file",
+			files:      map[string]string{defaultConfigFile: "schema = true\n"},
+			args:       []string{"world"},
+			wantCode:   1,
+			wantStderr: "not supported",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runCLI(t, tc.files, tc.args...)
+
+			assert.Equal(t, tc.wantCode, got.code, "exit code (stderr: %s)", got.stderr)
+			assert.Empty(t, got.stdout, "stdout")
+			assert.Contains(t, got.stderr, tc.wantStderr, "stderr")
+		})
+	}
+}
+
+// linkzJSON returns a minimal valid linkz file with one bookmark titled title.
+func linkzJSON(title string) string {
+	return fmt.Sprintf(`{"bookmarks": [{"title": %q, "url": "https://example.com"}]}`, title)
+}
+
+// wantData is the /data response for a file created by linkzJSON.
+func wantData(title string) string {
+	return fmt.Sprintf(`{"bookmarks":[{"title":%q,"url":"https://example.com"}]}`, title)
+}
+
+func TestRunServesData(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		args  []string
+		// chdirHome runs the test with HOME as working directory.
+		chdirHome bool
+		wantTitle string
+		wantHello string
+	}{
+		{
+			name:      "absolute argument",
+			files:     map[string]string{"a.json": linkzJSON("abs")},
+			args:      []string{"{home}/a.json"},
+			wantTitle: "abs",
+			wantHello: "Hello {home}/a.json\n",
+		},
+		{
+			name:      "tilde argument",
+			files:     map[string]string{"dir/b.json": linkzJSON("tilde")},
+			args:      []string{"~/dir/b.json"},
+			wantTitle: "tilde",
+			wantHello: "Hello ~/dir/b.json\n",
+		},
+		{
+			name:      "relative argument",
+			files:     map[string]string{"dir/c.json": linkzJSON("relative")},
+			args:      []string{"dir/c.json"},
+			chdirHome: true,
+			wantTitle: "relative",
+			wantHello: "Hello dir/c.json\n",
+		},
+		{
+			name: "default config with valid empty TOML",
+			files: map[string]string{
+				defaultConfigFile: "# linkz config\n",
+				"a.json":          linkzJSON("empty-config"),
+			},
+			args:      []string{"~/a.json"},
+			wantTitle: "empty-config",
+			wantHello: "Hello ~/a.json\n",
+		},
+		{
+			name: "explicit -config with tilde path",
+			files: map[string]string{
+				"custom.toml": "# valid TOML\n",
+				"a.json":      linkzJSON("custom"),
+			},
+			args:      []string{"-config", "~/custom.toml", "~/a.json"},
+			wantTitle: "custom",
+			wantHello: "Hello ~/a.json\n",
+		},
+		{
+			name: "linkz_file in default config makes argument optional",
+			files: map[string]string{
+				defaultConfigFile: "linkz_file = \"~/cfg.json\"\n",
+				"cfg.json":        linkzJSON("from-default-config"),
+			},
+			wantTitle: "from-default-config",
+			wantHello: "Hello ~/cfg.json\n",
+		},
+		{
+			name: "relative linkz_file in config resolves against working directory",
+			files: map[string]string{
+				defaultConfigFile: "linkz_file = \"cfg.json\"\n",
+				"cfg.json":        linkzJSON("relative-config"),
+			},
+			chdirHome: true,
+			wantTitle: "relative-config",
+			wantHello: "Hello cfg.json\n",
+		},
+		{
+			name: "linkz_file in explicit -config makes argument optional",
+			files: map[string]string{
+				"custom.toml": "linkz_file = \"~/cfg.json\"\n",
+				"cfg.json":    linkzJSON("from-custom-config"),
+			},
+			args:      []string{"-config", "{home}/custom.toml"},
+			wantTitle: "from-custom-config",
+			wantHello: "Hello ~/cfg.json\n",
+		},
+		{
+			name: "CLI argument overrides linkz_file from config",
+			files: map[string]string{
+				defaultConfigFile: "linkz_file = \"~/cfg.json\"\n",
+				"cfg.json":        linkzJSON("from-config"),
+				"cli.json":        linkzJSON("from-cli"),
+			},
+			args:      []string{"~/cli.json"},
+			wantTitle: "from-cli",
+			wantHello: "Hello ~/cli.json\n",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			port := freePort(t)
+			args := setupHome(t, tc.files, append([]string{"-port", strconv.Itoa(port)}, tc.args...))
+			home := os.Getenv("HOME")
+			if tc.chdirHome {
+				t.Chdir(home)
+			}
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+
+			var stdout, stderr bytes.Buffer
+			done := make(chan int, 1)
+			// Run returns once ctx is cancelled (or on a startup error).
+			go func() { done <- Run(ctx, args, &stdout, &stderr) }()
+
+			base := fmt.Sprintf("http://localhost:%d", port)
+			status, body := httpGet(t, base+"/data")
+			assert.Equal(t, http.StatusOK, status)
+			assert.JSONEq(t, wantData(tc.wantTitle), body)
+
+			status, body = httpGet(t, base+"/hello")
+			assert.Equal(t, http.StatusOK, status)
+			assert.Equal(t, strings.ReplaceAll(tc.wantHello, "{home}", home), body)
+
+			cancel() // simulates Ctrl-C
+			select {
+			case code := <-done:
+				assert.Equal(t, 0, code, "exit code (stderr: %s)", stderr.String())
+			case <-time.After(10 * time.Second):
+				t.Fatal("Run did not return after cancellation")
+			}
+
+			assert.Empty(t, stdout.String(), "stdout")
+			assert.Contains(t, stderr.String(), "loaded linkz file")
+			assert.Contains(t, stderr.String(), "server listening")
+			assert.Contains(t, stderr.String(), "server stopped")
+		})
+	}
+}
+
+func TestRunRejectsBadLinkzFile(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		args  []string
+		// unreadable lists files (relative to HOME) to chmod 000.
+		unreadable []string
+		// wantStderr must all be contained in stderr; "{home}" is replaced.
+		wantStderr []string
+	}{
+		{
+			name:       "missing file",
+			args:       []string{"~/missing.json"},
+			wantStderr: []string{"linkz file does not exist: {home}/missing.json"},
+		},
+		{
+			name:       "missing file from config",
+			files:      map[string]string{defaultConfigFile: "linkz_file = \"~/nope.json\"\n"},
+			wantStderr: []string{"linkz file does not exist: {home}/nope.json"},
+		},
+		{
+			name:       "directory",
+			files:      map[string]string{"dir/x": ""},
+			args:       []string{"~/dir"},
+			wantStderr: []string{"linkz file is not readable: {home}/dir is a directory"},
+		},
+		{
+			name:       "unreadable file",
+			files:      map[string]string{"secret.json": linkzJSON("x")},
+			unreadable: []string{"secret.json"},
+			args:       []string{"~/secret.json"},
+			wantStderr: []string{"linkz file is not readable: {home}/secret.json", "permission denied"},
+		},
+		{
+			name:       "invalid JSON",
+			files:      map[string]string{"bad.json": "{\n  \"bookmarks\": [,]\n}"},
+			args:       []string{"~/bad.json"},
+			wantStderr: []string{"{home}/bad.json:2:17: invalid JSON"},
+		},
+		{
+			name:  "schema violation",
+			files: map[string]string{"bad.json": "{\n  \"bookmarks\": [\n    {\"title\": 1, \"url\": \"u\"}\n  ]\n}"},
+			args:  []string{"~/bad.json"},
+			wantStderr: []string{
+				"does not match the linkz file schema",
+				`{home}/bad.json:3:15: at "/bookmarks/0/title": got number, want string`,
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			args := setupHome(t, tc.files, tc.args)
+			home := os.Getenv("HOME")
+			for _, rel := range tc.unreadable {
+				path := filepath.Join(home, rel)
+				require.NoError(t, os.Chmod(path, 0))
+				if _, err := os.ReadFile(path); err == nil {
+					t.Skip("file permissions are not enforced (running as root?)")
+				}
+			}
+
+			var stdout, stderr bytes.Buffer
+			code := Run(t.Context(), args, &stdout, &stderr)
+
+			assert.Equal(t, 1, code)
+			assert.Empty(t, stdout.String())
+			for _, want := range tc.wantStderr {
+				assert.Contains(t, stderr.String(), strings.ReplaceAll(want, "{home}", home))
+			}
+			assert.NotContains(t, stderr.String(), "server listening")
+		})
+	}
+}
+
+func TestRunFailsWhenPortInUse(t *testing.T) {
+	ln, err := net.Listen("tcp", "localhost:0")
+	require.NoError(t, err)
+	defer ln.Close()
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	got := runCLI(t, map[string]string{"a.json": linkzJSON("x")}, "-port", strconv.Itoa(port), "~/a.json")
+
+	assert.Equal(t, 1, got.code)
+	assert.Empty(t, got.stdout)
+	assert.Contains(t, got.stderr, "listen on")
+}
+
+func TestRunHelp(t *testing.T) {
+	for _, flagArg := range []string{"-help", "--help", "-h"} {
+		t.Run(flagArg, func(t *testing.T) {
+			got := runCLI(t, nil, flagArg)
+
+			require.Equal(t, 0, got.code, "exit code (stderr: %s)", got.stderr)
+			for _, want := range []string{"linkz", "config", defaultConfigPath, "example", "schema", "port", "8888"} {
+				assert.Contains(t, got.stdout, want, "help output")
+			}
+			assert.NotContains(t, got.stdout, "linkz_file", "help output must not expose linkz_file as a CLI flag")
+			assert.Empty(t, got.stderr, "stderr")
+		})
+	}
+}
+
+func TestRunPrintsEmbeddedFiles(t *testing.T) {
+	tests := []struct {
+		flag string
+		file string
+	}{
+		{flag: "-example", file: filepath.Join("..", "example", "linkz.json")},
+		{flag: "--example", file: filepath.Join("..", "example", "linkz.json")},
+		{flag: "-schema", file: filepath.Join("..", "schema", "linkz_file.json")},
+		{flag: "--schema", file: filepath.Join("..", "schema", "linkz_file.json")},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.flag, func(t *testing.T) {
+			want, err := os.ReadFile(tc.file)
+			require.NoError(t, err)
+
+			got := runCLI(t, nil, tc.flag)
+
+			require.Equal(t, 0, got.code, "exit code (stderr: %s)", got.stderr)
+			assert.Equal(t, string(want), got.stdout)
+			assert.Empty(t, got.stderr, "stderr")
+		})
+	}
+}
+
+func TestParsePort(t *testing.T) {
+	tests := []struct {
+		name     string
+		files    map[string]string
+		args     []string
+		wantPort uint16
+		// wantErr, if set, must be contained in the parse error.
+		wantErr string
+	}{
+		{
+			name:     "default when not set",
+			wantPort: DefaultPort,
+		},
+		{
+			name:     "default when config has no port",
+			files:    map[string]string{defaultConfigFile: "linkz_file = \"x\"\n"},
+			wantPort: DefaultPort,
+		},
+		{name: "single dash flag", args: []string{"-port", "9000"}, wantPort: 9000},
+		{name: "double dash flag", args: []string{"--port", "9001"}, wantPort: 9001},
+		{name: "flag with equals", args: []string{"--port=9002"}, wantPort: 9002},
+		{name: "lowest port", args: []string{"-port", "1"}, wantPort: 1},
+		{name: "highest port", args: []string{"-port", "65535"}, wantPort: 65535},
+		{
+			name:     "integer from default config",
+			files:    map[string]string{defaultConfigFile: "port = 7000\n"},
+			wantPort: 7000,
+		},
+		{
+			name:     "string from default config",
+			files:    map[string]string{defaultConfigFile: "port = \"7001\"\n"},
+			wantPort: 7001,
+		},
+		{
+			name:     "from explicit -config",
+			files:    map[string]string{"custom.toml": "port = 7002\n"},
+			args:     []string{"-config", "{home}/custom.toml"},
+			wantPort: 7002,
+		},
+		{
+			name:     "flag overrides config",
+			files:    map[string]string{defaultConfigFile: "port = 7000\n"},
+			args:     []string{"-port", "9000"},
+			wantPort: 9000,
+		},
+		{
+			name:     "flag overrides config when flag comes after -config",
+			files:    map[string]string{"custom.toml": "port = 7000\n"},
+			args:     []string{"-config", "{home}/custom.toml", "-port", "9000"},
+			wantPort: 9000,
+		},
+		{
+			name:     "flag overrides config when flag comes before -config",
+			files:    map[string]string{"custom.toml": "port = 7000\n"},
+			args:     []string{"-port", "9000", "-config", "{home}/custom.toml"},
+			wantPort: 9000,
+		},
+		{
+			name:     "valid flag overrides invalid config",
+			files:    map[string]string{defaultConfigFile: "port = 0\n"},
+			args:     []string{"-port", "9000"},
+			wantPort: 9000,
+		},
+		{name: "zero flag", args: []string{"-port", "0"}, wantErr: "invalid port"},
+		{name: "too large flag", args: []string{"-port", "65536"}, wantErr: "invalid port"},
+		{name: "negative flag", args: []string{"-port", "-1"}, wantErr: "invalid port"},
+		{name: "non-numeric flag", args: []string{"-port", "http"}, wantErr: "invalid port"},
+		{name: "fractional flag", args: []string{"-port", "80.5"}, wantErr: "invalid port"},
+		{name: "empty flag", args: []string{"-port", ""}, wantErr: "invalid port"},
+		{name: "missing flag value", args: []string{"-port"}, wantErr: "missing value"},
+		{
+			name:    "zero in config",
+			files:   map[string]string{defaultConfigFile: "port = 0\n"},
+			wantErr: "invalid port",
+		},
+		{
+			name:    "too large in config",
+			files:   map[string]string{defaultConfigFile: "port = 70000\n"},
+			wantErr: "invalid port",
+		},
+		{
+			name:    "non-numeric in config",
+			files:   map[string]string{defaultConfigFile: "port = \"http\"\n"},
+			wantErr: "invalid port",
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, err := parseCLI(t, tc.files, tc.args...)
+
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantPort, uint16(opts.port))
+		})
+	}
+}
+
+func TestRunRejectsInvalidPort(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		args  []string
+	}{
+		{name: "flag", args: []string{"-port", "0", "world"}},
+		{name: "config", files: map[string]string{defaultConfigFile: "port = 65536\n"}, args: []string{"world"}},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := runCLI(t, tc.files, tc.args...)
+
+			assert.Equal(t, 1, got.code)
+			assert.Empty(t, got.stdout)
+			assert.Contains(t, got.stderr, "invalid port")
+		})
+	}
+}
+
+func TestPortValueSet(t *testing.T) {
+	tests := []struct {
+		in      string
+		want    uint16
+		wantErr bool
+	}{
+		{in: "1", want: 1},
+		{in: "8888", want: 8888},
+		{in: " 443 ", want: 443},
+		{in: "65535", want: 65535},
+		{in: "0", wantErr: true},
+		{in: "65536", wantErr: true},
+		{in: "-80", wantErr: true},
+		{in: "0x50", wantErr: true},
+		{in: "", wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.in, func(t *testing.T) {
+			p := portValue(DefaultPort)
+			err := p.Set(tc.in)
+
+			if tc.wantErr {
+				require.ErrorIs(t, err, ErrInvalidPort)
+				assert.Equal(t, uint16(DefaultPort), uint16(p), "value must be unchanged on error")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, uint16(p))
+			assert.Equal(t, strconv.Itoa(int(tc.want)), p.String())
+		})
+	}
+}
