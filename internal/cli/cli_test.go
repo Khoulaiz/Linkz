@@ -663,3 +663,90 @@ func TestPortValueSet(t *testing.T) {
 		})
 	}
 }
+
+func TestParseBindExtern(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		args  []string
+		want  bool
+		// wantErr, if set, must be contained in the parse error.
+		wantErr string
+	}{
+		{name: "default", want: false},
+		{name: "flag", args: []string{"-bindExtern"}, want: true},
+		{name: "double dash flag", args: []string{"--bindExtern"}, want: true},
+		{name: "flag set to false", args: []string{"-bindExtern=false"}, want: false},
+		{name: "true in config", files: map[string]string{defaultConfigFile: "bindExtern = true\n"}, want: true},
+		{name: "false in config", files: map[string]string{defaultConfigFile: "bindExtern = false\n"}, want: false},
+		{name: "config without it", files: map[string]string{defaultConfigFile: "port = 7000\n"}, want: false},
+		{
+			name:  "flag overrides config",
+			files: map[string]string{defaultConfigFile: "bindExtern = true\n"},
+			args:  []string{"-bindExtern=false"},
+			want:  false,
+		},
+		{name: "invalid config value", files: map[string]string{defaultConfigFile: "bindExtern = \"maybe\"\n"}, wantErr: "bindExtern"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, err := parseCLI(t, tc.files, tc.args...)
+
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, opts.bindExtern)
+		})
+	}
+}
+
+func TestRunHostCheck(t *testing.T) {
+	tests := []struct {
+		name string
+		args []string
+		// wantForeign is the status for a request with a non-local Host header.
+		wantForeign int
+	}{
+		{name: "default rejects foreign host", wantForeign: http.StatusForbidden},
+		{name: "bindExtern accepts foreign host", args: []string{"-bindExtern"}, wantForeign: http.StatusOK},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			port := freePort(t)
+			args := append([]string{"-port", strconv.Itoa(port)}, tc.args...)
+			args = setupHome(t, map[string]string{"a.json": linkzJSON("x")}, append(args, "~/a.json"))
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var stdout, stderr bytes.Buffer
+			done := make(chan int, 1)
+			// Run returns once ctx is cancelled (or on a startup error).
+			go func() { done <- Run(ctx, args, &stdout, &stderr) }()
+
+			url := fmt.Sprintf("http://127.0.0.1:%d/data", port)
+			status, _ := httpGet(t, url)
+			assert.Equal(t, http.StatusOK, status, "local host must always be served")
+
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, url, nil)
+			require.NoError(t, err)
+			req.Host = "evil.example"
+			resp, err := http.DefaultClient.Do(req)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			assert.Equal(t, tc.wantForeign, resp.StatusCode)
+
+			cancel()
+			select {
+			case code := <-done:
+				assert.Equal(t, 0, code, "exit code (stderr: %s)", stderr.String())
+			case <-time.After(10 * time.Second):
+				t.Fatal("Run did not return after cancellation")
+			}
+		})
+	}
+}

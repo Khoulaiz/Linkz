@@ -44,6 +44,7 @@ type options struct {
 	showExample bool
 	showSchema  bool
 	port        portValue
+	bindExtern  bool
 	// linkzFile is only settable from the config file.
 	linkzFile string
 	// activeConfig is the absolute path of the config file that was read,
@@ -90,6 +91,7 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 	stdFS.BoolVar(&opts.showExample, "example", false, "print example linkz.json to stdout")
 	stdFS.BoolVar(&opts.showSchema, "schema", false, "print the JSON schema for linkz files to stdout")
 	stdFS.Var(&opts.port, "port", "TCP port for the web server (1-65535); overrides port in config")
+	stdFS.BoolVar(&opts.bindExtern, "bindExtern", false, "listen on all network interfaces and accept any Host header; by default only localhost is served")
 
 	return &ff.Command{
 		Name:  "linkz",
@@ -139,15 +141,21 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 				LinkzFile:           loaded.Path,
 				LinkzFileModifiedAt: loaded.ModTime,
 			}
-			return serve(ctx, uint16(opts.port), status, data, logger)
+			return serve(ctx, uint16(opts.port), opts.bindExtern, status, data, logger)
 		},
 	}
 }
 
-// serve runs the web server on localhost:port until ctx is cancelled. status
-// is served under /status and data, a JSON document, under /data.
-func serve(ctx context.Context, port uint16, status server.Status, data []byte, logger *slog.Logger) error {
-	addr := net.JoinHostPort("localhost", fmt.Sprint(port))
+// serve runs the web server on port until ctx is cancelled. status is served
+// under /status and data, a JSON document, under /data. Unless bindExtern is
+// set, the server listens on localhost only and rejects requests for other
+// host names; with bindExtern it listens on all interfaces.
+func serve(ctx context.Context, port uint16, bindExtern bool, status server.Status, data []byte, logger *slog.Logger) error {
+	host := "localhost"
+	if bindExtern {
+		host = ""
+	}
+	addr := net.JoinHostPort(host, fmt.Sprint(port))
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr)
 	if err != nil {
@@ -157,7 +165,11 @@ func serve(ctx context.Context, port uint16, status server.Status, data []byte, 
 	if err != nil {
 		return fmt.Errorf("load frontend: %w", err)
 	}
-	if err := server.Serve(ctx, ln, server.NewHandler(status, data, ui, logger), logger); err != nil {
+	handler := server.NewHandler(status, data, ui, logger)
+	if !bindExtern {
+		handler = server.LocalhostOnly(logger)(handler)
+	}
+	if err := server.Serve(ctx, ln, handler, logger); err != nil {
 		return fmt.Errorf("run server: %w", err)
 	}
 	return nil

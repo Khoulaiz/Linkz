@@ -10,8 +10,7 @@ import (
 // buildFS holds the frontend build output. Run `task frontend:build` before
 // compiling so the build directory exists.
 //
-//go:embed build/*
-//go:embed build/_app/*
+//go:embed all:build
 var buildFS embed.FS
 
 // BuildFS returns the embedded frontend files with the build directory as
