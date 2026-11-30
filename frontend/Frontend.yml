@@ -16,7 +16,8 @@ tasks:
       - pnpm run build
     sources:
       - src/**/*
-      - svelte.config.js
+      - vite.config.ts
+      - package.json
       - static/**/*
     generates:
       - build/*

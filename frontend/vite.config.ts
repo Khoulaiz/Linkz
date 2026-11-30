@@ -15,7 +15,11 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter()
+			adapter: adapter(),
+			paths: {
+				// The Go server serves the built app under /ui (see internal/server).
+				base: '/ui'
+			}
 		})
 	],
 	test: {

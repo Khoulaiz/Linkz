@@ -9,11 +9,38 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"testing/fstest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+// testUI stands in for the embedded frontend build.
+var testUI = fstest.MapFS{
+	"index.html":                  {Data: []byte("<html>index</html>")},
+	"robots.txt":                  {Data: []byte("User-agent: *")},
+	"_app/immutable/entry/app.js": {Data: []byte("console.log(1)")},
+}
+
+var testStatus = Status{
+	ConfigFile:          "/etc/linkz/config.toml",
+	LinkzFile:           "/data/linkz.json",
+	LinkzFileModifiedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
+}
+
+const testStatusJSON = `{"config_file":"/etc/linkz/config.toml","linkz_file":"/data/linkz.json","linkz_file_modified_at":"2026-01-02T03:04:05Z"}`
+
+func TestStatusWithoutConfigFile(t *testing.T) {
+	h := NewHandler(Status{LinkzFile: "/x.json", LinkzFileModifiedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("", 3600))}, nil, testUI, discardLogger())
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/status", nil)
+	rec := httptest.NewRecorder()
+
+	h.ServeHTTP(rec, req)
+
+	assert.Equal(t, http.StatusOK, rec.Code)
+	assert.JSONEq(t, `{"linkz_file":"/x.json","linkz_file_modified_at":"2026-01-02T03:04:05+01:00"}`, rec.Body.String())
+}
 
 func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
@@ -27,18 +54,29 @@ func TestHandler(t *testing.T) {
 		wantStatus      int
 		wantContentType string
 		wantBody        string
+		wantLocation    string
 	}{
-		{name: "GET hello", method: http.MethodGet, path: "/hello", wantStatus: http.StatusOK, wantContentType: "text/plain; charset=utf-8", wantBody: "Hello world\n"},
-		{name: "HEAD hello", method: http.MethodHead, path: "/hello", wantStatus: http.StatusOK, wantContentType: "text/plain; charset=utf-8"},
-		{name: "POST hello", method: http.MethodPost, path: "/hello", wantStatus: http.StatusMethodNotAllowed},
+		{name: "GET status", method: http.MethodGet, path: "/status", wantStatus: http.StatusOK, wantContentType: "application/json", wantBody: testStatusJSON},
+		{name: "HEAD status", method: http.MethodHead, path: "/status", wantStatus: http.StatusOK, wantContentType: "application/json"},
+		{name: "POST status", method: http.MethodPost, path: "/status", wantStatus: http.StatusMethodNotAllowed},
+		{name: "hello is gone", method: http.MethodGet, path: "/hello", wantStatus: http.StatusNotFound},
 		{name: "GET data", method: http.MethodGet, path: "/data", wantStatus: http.StatusOK, wantContentType: "application/json", wantBody: `{"bookmarks":[]}`},
 		{name: "HEAD data", method: http.MethodHead, path: "/data", wantStatus: http.StatusOK, wantContentType: "application/json"},
 		{name: "POST data", method: http.MethodPost, path: "/data", wantStatus: http.StatusMethodNotAllowed},
+		{name: "ui index", method: http.MethodGet, path: "/ui/", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>index</html>"},
+		{name: "ui without slash redirects", method: http.MethodGet, path: "/ui", wantStatus: http.StatusTemporaryRedirect, wantLocation: "/ui/"},
+		{name: "ui index.html redirects", method: http.MethodGet, path: "/ui/index.html", wantStatus: http.StatusMovedPermanently, wantLocation: "./"},
+		{name: "ui file", method: http.MethodGet, path: "/ui/robots.txt", wantStatus: http.StatusOK, wantContentType: "text/plain; charset=utf-8", wantBody: "User-agent: *"},
+		{name: "ui nested file", method: http.MethodGet, path: "/ui/_app/immutable/entry/app.js", wantStatus: http.StatusOK, wantContentType: "text/javascript; charset=utf-8", wantBody: "console.log(1)"},
+		{name: "ui HEAD", method: http.MethodHead, path: "/ui/robots.txt", wantStatus: http.StatusOK},
+		{name: "ui missing file", method: http.MethodGet, path: "/ui/nope.js", wantStatus: http.StatusNotFound},
+		{name: "ui POST", method: http.MethodPost, path: "/ui/", wantStatus: http.StatusMethodNotAllowed},
+		{name: "ui files not at root", method: http.MethodGet, path: "/robots.txt", wantStatus: http.StatusNotFound},
 		{name: "unknown path", method: http.MethodGet, path: "/nope", wantStatus: http.StatusNotFound},
 		{name: "root", method: http.MethodGet, path: "/", wantStatus: http.StatusNotFound},
 	}
 
-	h := NewHandler("Hello world\n", []byte(`{"bookmarks":[]}`), discardLogger())
+	h := NewHandler(testStatus, []byte(`{"bookmarks":[]}`), testUI, discardLogger())
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
@@ -47,6 +85,9 @@ func TestHandler(t *testing.T) {
 			h.ServeHTTP(rec, req)
 
 			assert.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantLocation != "" {
+				assert.Equal(t, tc.wantLocation, rec.Header().Get("Location"))
+			}
 			if tc.wantContentType != "" {
 				assert.Equal(t, tc.wantContentType, rec.Header().Get("Content-Type"))
 			}
@@ -89,20 +130,20 @@ func waitDone(t *testing.T, done <-chan error) error {
 }
 
 func TestServeAnswersAndShutsDown(t *testing.T) {
-	url, cancel, done := startServe(t, NewHandler("Hello gopher\n", nil, discardLogger()))
+	url, cancel, done := startServe(t, NewHandler(testStatus, nil, testUI, discardLogger()))
 
-	resp, err := http.Get(url + "/hello")
+	resp, err := http.Get(url + "/status")
 	require.NoError(t, err)
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, resp.Body.Close())
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.Equal(t, "Hello gopher\n", string(body))
+	assert.JSONEq(t, testStatusJSON, string(body))
 
 	cancel()
 	require.NoError(t, waitDone(t, done))
 
-	_, err = http.Get(url + "/hello")
+	_, err = http.Get(url + "/status")
 	assert.Error(t, err, "server must not accept connections after shutdown")
 }
 
@@ -155,7 +196,7 @@ func TestServeReturnsListenerError(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, ln.Close())
 
-	err = Serve(t.Context(), ln, NewHandler("x", nil, discardLogger()), discardLogger())
+	err = Serve(t.Context(), ln, NewHandler(Status{}, nil, testUI, discardLogger()), discardLogger())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "serve")
 }

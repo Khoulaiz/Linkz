@@ -3,9 +3,11 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net"
 	"net/http"
@@ -20,19 +22,46 @@ const (
 	readHeaderTimeout = 10 * time.Second
 )
 
-// NewHandler returns the linkz HTTP handler. greeting is the body returned
-// by GET /hello and data is the JSON document returned by GET /data; data
-// must not be modified afterwards. The returned handler is safe for
-// concurrent use.
-func NewHandler(greeting string, data []byte, logger *slog.Logger) http.Handler {
+// UIPath is the URL path prefix under which the frontend is served.
+const UIPath = "/ui"
+
+// Status describes where the served data comes from. It is returned as JSON
+// by GET /status.
+type Status struct {
+	// ConfigFile is the absolute path of the config file that was read, or
+	// empty when no config file was used.
+	ConfigFile string `json:"config_file,omitempty"`
+	// LinkzFile is the absolute path of the served linkz file.
+	LinkzFile string `json:"linkz_file"`
+	// LinkzFileModifiedAt is the modification time of the linkz file when
+	// it was loaded.
+	LinkzFileModifiedAt time.Time `json:"linkz_file_modified_at"`
+}
+
+// NewHandler returns the linkz HTTP handler. status is returned by
+// GET /status, data is the JSON document returned by GET /data, and ui holds
+// the frontend files served under UIPath. data must not be modified
+// afterwards. The returned handler is safe for concurrent use as long as ui
+// is.
+func NewHandler(status Status, data []byte, ui fs.FS, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 
-	// GET /hello responds with the greeting as plain text.
-	mux.HandleFunc("GET /hello", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	// GET /status responds with the config and linkz file locations as JSON.
+	mux.HandleFunc("GET /status", func(w http.ResponseWriter, r *http.Request) {
+		body, err := json.Marshal(status)
+		if err != nil {
+			logger.Error("encode status", "err", err)
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusInternalServerError)
+			if _, err := io.WriteString(w, `{"error":"encode status"}`); err != nil {
+				logger.Error("write status error response", "err", err)
+			}
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		if _, err := io.WriteString(w, greeting); err != nil {
-			logger.Error("write hello response", "err", err)
+		if _, err := w.Write(body); err != nil {
+			logger.Error("write status response", "err", err)
 		}
 	})
 
@@ -44,6 +73,9 @@ func NewHandler(greeting string, data []byte, logger *slog.Logger) http.Handler 
 			logger.Error("write data response", "err", err)
 		}
 	})
+
+	// GET /ui/ serves the frontend files; GET /ui redirects to /ui/.
+	mux.Handle("GET "+UIPath+"/", http.StripPrefix(UIPath, http.FileServerFS(ui)))
 
 	return mux
 }

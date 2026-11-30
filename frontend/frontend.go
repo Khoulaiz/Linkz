@@ -1,23 +1,25 @@
+// Package frontend embeds the built SvelteKit app from the build directory.
 package frontend
 
 import (
 	"embed"
+	"fmt"
 	"io/fs"
-	"log"
-	"net/http"
 )
 
-// BuildFs Embed the build directory from the frontend.
+// buildFS holds the frontend build output. Run `task frontend:build` before
+// compiling so the build directory exists.
 //
 //go:embed build/*
 //go:embed build/_app/*
-var BuildFs embed.FS
+var buildFS embed.FS
 
-// BuildHTTPFS Get the subtree of the embedded files with `build` directory as a root.
-func BuildHTTPFS() http.FileSystem {
-	build, err := fs.Sub(BuildFs, "build")
+// BuildFS returns the embedded frontend files with the build directory as
+// root. The returned file system is read-only and safe for concurrent use.
+func BuildFS() (fs.FS, error) {
+	sub, err := fs.Sub(buildFS, "build")
 	if err != nil {
-		log.Fatal(err)
+		return nil, fmt.Errorf("frontend build directory: %w", err)
 	}
-	return http.FS(build)
+	return sub, nil
 }

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"log/slog"
@@ -225,21 +226,24 @@ func TestRunServesData(t *testing.T) {
 		// chdirHome runs the test with HOME as working directory.
 		chdirHome bool
 		wantTitle string
-		wantHello string
+		// wantLinkz and wantConfig are relative to HOME; an empty wantConfig
+		// means no config file was read.
+		wantLinkz  string
+		wantConfig string
 	}{
 		{
 			name:      "absolute argument",
 			files:     map[string]string{"a.json": linkzJSON("abs")},
 			args:      []string{"{home}/a.json"},
 			wantTitle: "abs",
-			wantHello: "Hello {home}/a.json\n",
+			wantLinkz: "a.json",
 		},
 		{
 			name:      "tilde argument",
 			files:     map[string]string{"dir/b.json": linkzJSON("tilde")},
 			args:      []string{"~/dir/b.json"},
 			wantTitle: "tilde",
-			wantHello: "Hello ~/dir/b.json\n",
+			wantLinkz: "dir/b.json",
 		},
 		{
 			name:      "relative argument",
@@ -247,7 +251,7 @@ func TestRunServesData(t *testing.T) {
 			args:      []string{"dir/c.json"},
 			chdirHome: true,
 			wantTitle: "relative",
-			wantHello: "Hello dir/c.json\n",
+			wantLinkz: "dir/c.json",
 		},
 		{
 			name: "default config with valid empty TOML",
@@ -255,9 +259,10 @@ func TestRunServesData(t *testing.T) {
 				defaultConfigFile: "# linkz config\n",
 				"a.json":          linkzJSON("empty-config"),
 			},
-			args:      []string{"~/a.json"},
-			wantTitle: "empty-config",
-			wantHello: "Hello ~/a.json\n",
+			args:       []string{"~/a.json"},
+			wantTitle:  "empty-config",
+			wantLinkz:  "a.json",
+			wantConfig: defaultConfigFile,
 		},
 		{
 			name: "explicit -config with tilde path",
@@ -265,9 +270,10 @@ func TestRunServesData(t *testing.T) {
 				"custom.toml": "# valid TOML\n",
 				"a.json":      linkzJSON("custom"),
 			},
-			args:      []string{"-config", "~/custom.toml", "~/a.json"},
-			wantTitle: "custom",
-			wantHello: "Hello ~/a.json\n",
+			args:       []string{"-config", "~/custom.toml", "~/a.json"},
+			wantTitle:  "custom",
+			wantLinkz:  "a.json",
+			wantConfig: "custom.toml",
 		},
 		{
 			name: "linkz_file in default config makes argument optional",
@@ -275,8 +281,9 @@ func TestRunServesData(t *testing.T) {
 				defaultConfigFile: "linkz_file = \"~/cfg.json\"\n",
 				"cfg.json":        linkzJSON("from-default-config"),
 			},
-			wantTitle: "from-default-config",
-			wantHello: "Hello ~/cfg.json\n",
+			wantTitle:  "from-default-config",
+			wantLinkz:  "cfg.json",
+			wantConfig: defaultConfigFile,
 		},
 		{
 			name: "relative linkz_file in config resolves against working directory",
@@ -284,9 +291,10 @@ func TestRunServesData(t *testing.T) {
 				defaultConfigFile: "linkz_file = \"cfg.json\"\n",
 				"cfg.json":        linkzJSON("relative-config"),
 			},
-			chdirHome: true,
-			wantTitle: "relative-config",
-			wantHello: "Hello cfg.json\n",
+			chdirHome:  true,
+			wantTitle:  "relative-config",
+			wantLinkz:  "cfg.json",
+			wantConfig: defaultConfigFile,
 		},
 		{
 			name: "linkz_file in explicit -config makes argument optional",
@@ -294,9 +302,10 @@ func TestRunServesData(t *testing.T) {
 				"custom.toml": "linkz_file = \"~/cfg.json\"\n",
 				"cfg.json":    linkzJSON("from-custom-config"),
 			},
-			args:      []string{"-config", "{home}/custom.toml"},
-			wantTitle: "from-custom-config",
-			wantHello: "Hello ~/cfg.json\n",
+			args:       []string{"-config", "{home}/custom.toml"},
+			wantTitle:  "from-custom-config",
+			wantLinkz:  "cfg.json",
+			wantConfig: "custom.toml",
 		},
 		{
 			name: "CLI argument overrides linkz_file from config",
@@ -305,9 +314,10 @@ func TestRunServesData(t *testing.T) {
 				"cfg.json":        linkzJSON("from-config"),
 				"cli.json":        linkzJSON("from-cli"),
 			},
-			args:      []string{"~/cli.json"},
-			wantTitle: "from-cli",
-			wantHello: "Hello ~/cli.json\n",
+			args:       []string{"~/cli.json"},
+			wantTitle:  "from-cli",
+			wantLinkz:  "cli.json",
+			wantConfig: defaultConfigFile,
 		},
 	}
 
@@ -333,9 +343,25 @@ func TestRunServesData(t *testing.T) {
 			assert.Equal(t, http.StatusOK, status)
 			assert.JSONEq(t, wantData(tc.wantTitle), body)
 
-			status, body = httpGet(t, base+"/hello")
+			status, body = httpGet(t, base+"/ui/")
 			assert.Equal(t, http.StatusOK, status)
-			assert.Equal(t, strings.ReplaceAll(tc.wantHello, "{home}", home), body)
+			assert.Contains(t, body, "./_app/immutable/", "frontend assets must be referenced relative to /ui/")
+
+			status, body = httpGet(t, base+"/status")
+			assert.Equal(t, http.StatusOK, status)
+			linkzPath := filepath.Join(home, tc.wantLinkz)
+			info, err := os.Stat(linkzPath)
+			require.NoError(t, err)
+			want := map[string]any{
+				"linkz_file":             linkzPath,
+				"linkz_file_modified_at": info.ModTime().Format(time.RFC3339Nano),
+			}
+			if tc.wantConfig != "" {
+				want["config_file"] = filepath.Join(home, tc.wantConfig)
+			}
+			var got map[string]any
+			require.NoError(t, json.Unmarshal([]byte(body), &got))
+			assert.Equal(t, want, got)
 
 			cancel() // simulates Ctrl-C
 			select {

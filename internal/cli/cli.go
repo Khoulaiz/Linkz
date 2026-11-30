@@ -19,6 +19,7 @@ import (
 	"github.com/peterbourgon/ff/v4/ffhelp"
 	"github.com/peterbourgon/ff/v4/fftoml"
 
+	"linkz/frontend"
 	"linkz/internal/example"
 	"linkz/internal/schema"
 	"linkz/internal/server"
@@ -45,6 +46,9 @@ type options struct {
 	port        portValue
 	// linkzFile is only settable from the config file.
 	linkzFile string
+	// activeConfig is the absolute path of the config file that was read,
+	// or empty if none was. It is set by parseArgs.
+	activeConfig string
 }
 
 // Run executes the linkz CLI with the given arguments and output streams,
@@ -120,31 +124,40 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 				return ErrMissingArgument
 			}
 
-			file, err := loadLinkzFile(target)
+			loaded, err := loadLinkzFile(target)
 			if err != nil {
 				return err
 			}
-			data, err := json.Marshal(file)
+			data, err := json.Marshal(loaded.File)
 			if err != nil {
 				return fmt.Errorf("encode linkz file: %w", err)
 			}
-			logger.Info("loaded linkz file", "path", target, "bookmarks", len(file.Bookmarks))
+			logger.Info("loaded linkz file", "path", loaded.Path, "bookmarks", len(loaded.File.Bookmarks))
 
-			return serve(ctx, uint16(opts.port), fmt.Sprintf("Hello %s\n", target), data, logger)
+			status := server.Status{
+				ConfigFile:          opts.activeConfig,
+				LinkzFile:           loaded.Path,
+				LinkzFileModifiedAt: loaded.ModTime,
+			}
+			return serve(ctx, uint16(opts.port), status, data, logger)
 		},
 	}
 }
 
-// serve runs the web server on localhost:port until ctx is cancelled. data
-// is the JSON document served under /data.
-func serve(ctx context.Context, port uint16, greeting string, data []byte, logger *slog.Logger) error {
+// serve runs the web server on localhost:port until ctx is cancelled. status
+// is served under /status and data, a JSON document, under /data.
+func serve(ctx context.Context, port uint16, status server.Status, data []byte, logger *slog.Logger) error {
 	addr := net.JoinHostPort("localhost", fmt.Sprint(port))
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr)
 	if err != nil {
 		return fmt.Errorf("listen on %s: %w", addr, err)
 	}
-	if err := server.Serve(ctx, ln, server.NewHandler(greeting, data, logger), logger); err != nil {
+	ui, err := frontend.BuildFS()
+	if err != nil {
+		return fmt.Errorf("load frontend: %w", err)
+	}
+	if err := server.Serve(ctx, ln, server.NewHandler(status, data, ui, logger), logger); err != nil {
 		return fmt.Errorf("run server: %w", err)
 	}
 	return nil
@@ -188,6 +201,18 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 		if _, err := os.Stat(resolved); err != nil {
 			return fmt.Errorf("config file: %w", err)
 		}
+	}
+
+	// Remember which config file was read; the default may be absent.
+	resolved, err := absPath(opts.configPath)
+	if err != nil {
+		return fmt.Errorf("config file: %w", err)
+	}
+	switch _, err := os.Stat(resolved); {
+	case err == nil:
+		opts.activeConfig = resolved
+	case !errors.Is(err, iofs.ErrNotExist):
+		return fmt.Errorf("config file: %w", err)
 	}
 
 	return nil

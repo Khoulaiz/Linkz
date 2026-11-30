@@ -5,6 +5,8 @@ import (
 	"fmt"
 	iofs "io/fs"
 	"os"
+	"path/filepath"
+	"time"
 
 	"linkz/internal/linkz"
 )
@@ -16,11 +18,20 @@ var (
 	ErrLinkzFileNotReadable = errors.New("linkz file is not readable")
 )
 
+// loadedFile is a parsed linkz file together with where it came from.
+type loadedFile struct {
+	// Path is the absolute path of the file.
+	Path string
+	// ModTime is the file's modification time when it was read.
+	ModTime time.Time
+	File    *linkz.File
+}
+
 // loadLinkzFile reads, validates and parses the linkz file at path. path may
 // be relative to the working directory and may start with "~" for the home
 // directory.
-func loadLinkzFile(path string) (*linkz.File, error) {
-	resolved, err := expandHome(path)
+func loadLinkzFile(path string) (*loadedFile, error) {
+	resolved, err := absPath(path)
 	if err != nil {
 		return nil, fmt.Errorf("linkz file %q: %w", path, err)
 	}
@@ -44,5 +55,18 @@ func loadLinkzFile(path string) (*linkz.File, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse linkz file: %w", err)
 	}
-	return f, nil
+	return &loadedFile{Path: resolved, ModTime: info.ModTime(), File: f}, nil
+}
+
+// absPath expands a leading "~" in path and makes it absolute.
+func absPath(path string) (string, error) {
+	expanded, err := expandHome(path)
+	if err != nil {
+		return "", err
+	}
+	abs, err := filepath.Abs(expanded)
+	if err != nil {
+		return "", fmt.Errorf("absolute path of %q: %w", path, err)
+	}
+	return abs, nil
 }
