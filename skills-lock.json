@@ -1,0 +1,12 @@
+{
+  "version": 2,
+  "skills": {
+    "skeleton-ui": {
+      "source": "JoeKarow/motw-campaign-tracker",
+      "commit": "5e64dd63198f2f724cb80bf3380994d918a76148",
+      "sourceType": "github",
+      "skillPath": ".claude/skills/skeleton-ui/SKILL.md",
+      "computedHash": "3f48760d63af5eb72fdf7f4ea1e9ad40bf09f4af6949a1a2e8fbd91ab19e33ab"
+    }
+  }
+}
