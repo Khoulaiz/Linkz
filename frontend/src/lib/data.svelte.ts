@@ -1,9 +1,18 @@
 // The linkz file, loaded once in the browser and shared by all routes.
-import { addTag, loadLinkz, moveBookmark, parseQuery, type LinkzFile } from './linkz.ts';
+import {
+	addTag,
+	loadAccess,
+	loadLinkz,
+	moveBookmark,
+	parseQuery,
+	type LinkzFile
+} from './linkz.ts';
 
 class LinkzData {
 	file = $state<LinkzFile>();
 	error = $state<string>();
+	/** write tells whether the user may change bookmarks; unset until the server answers. */
+	write = $state<boolean>();
 }
 
 /** linkzData is filled by loadOnce; both fields stay unset while loading. */
@@ -18,6 +27,10 @@ export function loadOnce(): void {
 	loadLinkz()
 		.then((f) => (linkzData.file = f))
 		.catch((e: unknown) => (linkzData.error = e instanceof Error ? e.message : String(e)));
+	// Without an answer the UI stays read-only, which is safe.
+	loadAccess()
+		.then((w) => (linkzData.write = w))
+		.catch((e: unknown) => console.error(e));
 }
 
 class Search {

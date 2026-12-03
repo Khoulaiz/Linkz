@@ -86,7 +86,7 @@ func TestDigestAuth(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			now := start
-			h := digestAuth("s3cret", discardLogger(), func() time.Time { return now })(ok)
+			h := digestAuth("s3cret", "", discardLogger(), func() time.Time { return now })(ok)
 
 			// First request gets the challenge with a fresh nonce.
 			rec := httptest.NewRecorder()
@@ -139,4 +139,73 @@ func TestParseDigestParams(t *testing.T) {
 		"nc":       "00000001",
 		"response": "ABC",
 	}, got)
+}
+
+func TestDigestAuthAccess(t *testing.T) {
+	const (
+		readPW  = "r3ad"
+		writePW = "wr1te"
+	)
+	tests := []struct {
+		name                  string
+		readPassword, writePW string
+		user                  string // "" sends no credentials
+		method, path          string
+		want                  int
+		wantCanWrite          bool
+	}{
+		{name: "read only: anonymous read", readPassword: readPW, method: "GET", path: "/data", want: 401},
+		{name: "read only: read user writes", readPassword: readPW, user: ReadUser, method: "POST", path: "/bookmarks/a/tags", want: 200, wantCanWrite: true},
+		{name: "read only: write user unknown", readPassword: readPW, user: WriteUser, method: "GET", path: "/data", want: 401},
+
+		{name: "write only: anonymous read", writePW: writePW, method: "GET", path: "/data", want: 200},
+		{name: "write only: anonymous write", writePW: writePW, method: "POST", path: "/bookmarks/a/tags", want: 401},
+		{name: "write only: anonymous login", writePW: writePW, method: "GET", path: LoginPath, want: 401},
+		{name: "write only: write user writes", writePW: writePW, user: WriteUser, method: "POST", path: "/bookmarks/a/tags", want: 200, wantCanWrite: true},
+		{name: "write only: write user reads", writePW: writePW, user: WriteUser, method: "GET", path: "/access", want: 200, wantCanWrite: true},
+		{name: "write only: read user unknown", writePW: writePW, user: ReadUser, method: "POST", path: "/bookmarks/a/tags", want: 401},
+
+		{name: "both: anonymous read", readPassword: readPW, writePW: writePW, method: "GET", path: "/data", want: 401},
+		{name: "both: read user reads", readPassword: readPW, writePW: writePW, user: ReadUser, method: "GET", path: "/access", want: 200},
+		{name: "both: read user writes", readPassword: readPW, writePW: writePW, user: ReadUser, method: "POST", path: "/bookmarks/a/move", want: 403},
+		{name: "both: read user login asks again", readPassword: readPW, writePW: writePW, user: ReadUser, method: "GET", path: LoginPath, want: 401},
+		{name: "both: write user reads", readPassword: readPW, writePW: writePW, user: WriteUser, method: "GET", path: "/data", want: 200, wantCanWrite: true},
+		{name: "both: write user writes", readPassword: readPW, writePW: writePW, user: WriteUser, method: "POST", path: "/bookmarks/a/edit", want: 200, wantCanWrite: true},
+		{name: "both: write user login", readPassword: readPW, writePW: writePW, user: WriteUser, method: "GET", path: LoginPath, want: 200, wantCanWrite: true},
+	}
+
+	passwords := map[string]string{ReadUser: readPW, WriteUser: writePW}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var gotCanWrite bool
+			ok := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				gotCanWrite = CanWrite(r.Context())
+				w.WriteHeader(http.StatusOK)
+			})
+			h := DigestAuth(tc.readPassword, tc.writePW, discardLogger())(ok)
+
+			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
+			if tc.user != "" {
+				// Get a nonce from a challenge first.
+				rec := httptest.NewRecorder()
+				h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/bookmarks/x/tags", nil))
+				require.Equal(t, http.StatusUnauthorized, rec.Code)
+				creds := digestCreds{user: tc.user, pass: passwords[tc.user], realm: AuthRealm, alg: "SHA-256", sendAlg: "SHA-256", qop: "auth", uri: tc.path,
+					nonce: challengeNonce(t, rec.Header().Get("WWW-Authenticate"))}
+				req.Header.Set("Authorization", creds.header(tc.method))
+			}
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.want, rec.Code)
+			if tc.want == http.StatusOK {
+				assert.Equal(t, tc.wantCanWrite, gotCanWrite)
+			}
+			assert.Equal(t, tc.want == http.StatusUnauthorized, rec.Header().Get("WWW-Authenticate") != "")
+		})
+	}
+}
+
+func TestCanWriteWithoutAuth(t *testing.T) {
+	assert.True(t, CanWrite(t.Context()))
 }

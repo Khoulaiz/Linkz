@@ -1,6 +1,7 @@
 <script lang="ts">
 	import { Accordion } from '@skeletonlabs/skeleton-svelte';
 	import { bookmarkKey, countBookmarks, isFolder, type Bookmark } from '#lib/linkz.ts';
+	import { linkzData } from '#lib/data.svelte.ts';
 	import LinkCard from './LinkCard.svelte';
 	import Highlight from './Highlight.svelte';
 	import BookmarkTree from './BookmarkTree.svelte';
@@ -78,7 +79,8 @@
 						<BookmarkTree bookmarks={bookmark.children!} path={key} />
 					{:else}
 						<p class="text-sm text-surface-600-400">
-							This folder is empty. Drag a card onto it in the folder list to fill it.
+							This folder is empty.{#if linkzData.write}
+								Drag a card onto it in the folder list to fill it.{/if}
 						</p>
 					{/if}
 				</Accordion.ItemContent>

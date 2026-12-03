@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"crypto/hmac"
 	"crypto/md5"
 	"crypto/rand"
@@ -19,8 +20,10 @@ import (
 const (
 	// AuthRealm is the realm sent in the Digest auth challenge.
 	AuthRealm = "Linkz"
-	// AuthUser is the only user name accepted by DigestAuth.
-	AuthUser = "read"
+	// ReadUser is the user name for the read password.
+	ReadUser = "read"
+	// WriteUser is the user name for the write password.
+	WriteUser = "write"
 	// NonceLifetime is how long a server nonce is accepted. Clients get a
 	// stale=true challenge afterwards and retry without asking the user.
 	NonceLifetime = 5 * time.Minute
@@ -40,28 +43,53 @@ var digestAlgorithms = []digestAlgorithm{
 }
 
 // DigestAuth returns middleware that requires HTTP Digest auth (RFC 7616,
-// qop=auth) with user AuthUser and the given password. Other requests get
-// 401 Unauthorized with a challenge for realm AuthRealm. The returned
-// handlers are safe for concurrent use if next is.
-func DigestAuth(password string, logger *slog.Logger) func(http.Handler) http.Handler {
-	return digestAuth(password, logger, time.Now)
+// qop=auth) in realm AuthRealm. Either password may be empty:
+//
+//   - readPassword, if set, is needed for every request as user ReadUser.
+//     WriteUser is accepted for reading too.
+//   - writePassword, if set, is needed for every write request (any method
+//     but GET and HEAD, and GET LoginPath) as user WriteUser. If it is not
+//     set, whoever may read may also write.
+//
+// Requests without the needed credentials get 401 Unauthorized with a
+// challenge; ReadUser gets 403 Forbidden for writes, except on LoginPath,
+// where the challenge lets the browser ask for the write password. Handlers
+// learn from CanWrite whether the user may write. The returned handlers are
+// safe for concurrent use if next is.
+func DigestAuth(readPassword, writePassword string, logger *slog.Logger) func(http.Handler) http.Handler {
+	return digestAuth(readPassword, writePassword, logger, time.Now)
 }
 
 // digestAuth is DigestAuth with a clock, for tests.
-func digestAuth(password string, logger *slog.Logger, now func() time.Time) func(http.Handler) http.Handler {
+func digestAuth(readPassword, writePassword string, logger *slog.Logger, now func() time.Time) func(http.Handler) http.Handler {
 	// Nonces are signed with a per-process key, so they need no server state
 	// and become invalid on restart.
 	key := []byte(rand.Text())
-	ha1 := make(map[string]string, len(digestAlgorithms))
-	for _, alg := range digestAlgorithms {
-		ha1[alg.name] = hexHash(alg.new, AuthUser+":"+AuthRealm+":"+password)
+	// ha1 holds, per user with a password, the HA1 hash per algorithm.
+	ha1 := make(map[string]map[string]string, 2)
+	for user, password := range map[string]string{ReadUser: readPassword, WriteUser: writePassword} {
+		if password == "" {
+			continue
+		}
+		ha1[user] = make(map[string]string, len(digestAlgorithms))
+		for _, alg := range digestAlgorithms {
+			ha1[user][alg.name] = hexHash(alg.new, user+":"+AuthRealm+":"+password)
+		}
 	}
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ok, stale := checkDigest(r, key, ha1, now(), logger)
-			if ok {
-				next.ServeHTTP(w, r)
+			user, stale := checkDigest(r, key, ha1, now(), logger)
+			login := r.URL.Path == LoginPath
+			write := login || (r.Method != http.MethodGet && r.Method != http.MethodHead)
+			canRead := readPassword == "" || user != ""
+			canWrite := canRead && (writePassword == "" || user == WriteUser)
+			switch {
+			case canRead && (canWrite || !write):
+				next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), canWriteKey{}, canWrite)))
+				return
+			case user != "" && !login:
+				writeJSON(w, http.StatusForbidden, map[string]string{"error": "the read user may not change bookmarks"}, logger)
 				return
 			}
 			nonce := makeNonce(key, now())
@@ -82,12 +110,23 @@ func digestAuth(password string, logger *slog.Logger, now func() time.Time) func
 	}
 }
 
-// checkDigest reports whether r carries a valid Digest Authorization header.
-// stale is true when the credentials were right but the nonce has expired.
-func checkDigest(r *http.Request, key []byte, ha1 map[string]string, now time.Time, logger *slog.Logger) (ok, stale bool) {
+// canWriteKey is the context key for CanWrite.
+type canWriteKey struct{}
+
+// CanWrite reports whether the user of the request with ctx may change
+// bookmarks. Without DigestAuth, everyone may.
+func CanWrite(ctx context.Context) bool {
+	canWrite, ok := ctx.Value(canWriteKey{}).(bool)
+	return canWrite || !ok
+}
+
+// checkDigest returns the user of a valid Digest Authorization header in r,
+// or "". stale is true when the credentials were right but the nonce has
+// expired; user is "" then.
+func checkDigest(r *http.Request, key []byte, ha1 map[string]map[string]string, now time.Time, logger *slog.Logger) (user string, stale bool) {
 	scheme, rest, found := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !found || !strings.EqualFold(scheme, "Digest") {
-		return false, false
+		return "", false
 	}
 	p := parseDigestParams(rest)
 
@@ -104,14 +143,15 @@ func checkDigest(r *http.Request, key []byte, ha1 map[string]string, now time.Ti
 	if algorithm == nil || p["realm"] != AuthRealm || p["qop"] != "auth" ||
 		p["nc"] == "" || p["cnonce"] == "" || p["uri"] != r.RequestURI {
 		logger.Warn("rejected malformed digest credentials", "remote", r.RemoteAddr)
-		return false, false
+		return "", false
 	}
 
+	userHA1, known := ha1[p["username"]]
 	ha2 := hexHash(algorithm.new, r.Method+":"+p["uri"])
-	want := hexHash(algorithm.new, ha1[algorithm.name]+":"+p["nonce"]+":"+p["nc"]+":"+p["cnonce"]+":auth:"+ha2)
-	if p["username"] != AuthUser || !hmac.Equal([]byte(want), []byte(strings.ToLower(p["response"]))) {
+	want := hexHash(algorithm.new, userHA1[algorithm.name]+":"+p["nonce"]+":"+p["nc"]+":"+p["cnonce"]+":auth:"+ha2)
+	if !known || !hmac.Equal([]byte(want), []byte(strings.ToLower(p["response"]))) {
 		logger.Warn("rejected invalid credentials", "user", p["username"], "remote", r.RemoteAddr)
-		return false, false
+		return "", false
 	}
 
 	// shortcut: nc is not tracked, so a captured request can be replayed
@@ -119,9 +159,12 @@ func checkDigest(r *http.Request, key []byte, ha1 map[string]string, now time.Ti
 	valid, expired := checkNonce(key, p["nonce"], now)
 	if !valid {
 		logger.Warn("rejected forged nonce", "remote", r.RemoteAddr)
-		return false, false
+		return "", false
 	}
-	return !expired, expired
+	if expired {
+		return "", true
+	}
+	return p["username"], false
 }
 
 // makeNonce returns "<unix time>.<HMAC of it>".

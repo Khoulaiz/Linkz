@@ -54,6 +54,15 @@ export async function loadLinkz(fetchFn: typeof fetch = fetch): Promise<LinkzFil
 	return (await res.json()) as LinkzFile;
 }
 
+/** loadAccess asks the server whether the user may change bookmarks. */
+export async function loadAccess(fetchFn: typeof fetch = fetch): Promise<boolean> {
+	const res = await fetchFn('/access');
+	if (!res.ok) {
+		throw new Error(`loading /access failed: ${res.status} ${res.statusText}`);
+	}
+	return ((await res.json()) as { write: boolean }).write;
+}
+
 /** normalizeTag replaces white space in tag by "_", as the server does. */
 export function normalizeTag(tag: string): string {
 	return tag.replace(/\s/g, '_');

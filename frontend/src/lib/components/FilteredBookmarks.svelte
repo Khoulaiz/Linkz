@@ -2,7 +2,7 @@
 	import Icon from '@iconify/svelte';
 	import searchX from '@iconify-icons/lucide/search-x';
 	import { resolve } from '$app/paths';
-	import { search } from '#lib/data.svelte.ts';
+	import { linkzData, search } from '#lib/data.svelte.ts';
 	import { countBookmarks, filterBookmarks, type Bookmark } from '#lib/linkz.ts';
 	import BookmarkTree from './BookmarkTree.svelte';
 
@@ -49,7 +49,8 @@
 {:else}
 	<p class="py-12 text-center text-surface-600-400">
 		{#if inFolder}
-			This folder is empty. Drag a card onto it in the folder list to fill it.
+			This folder is empty.{#if linkzData.write}
+				Drag a card onto it in the folder list to fill it.{/if}
 		{:else}
 			There are no bookmarks here yet.
 		{/if}

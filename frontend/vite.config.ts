@@ -25,7 +25,12 @@ export default defineConfig({
 	],
 	server: {
 		// In `vite dev`, forward API requests to a locally running linkz server.
-		proxy: { '/data': 'http://localhost:8888', '/bookmarks': 'http://localhost:8888' }
+		proxy: {
+			'/data': 'http://localhost:8888',
+			'/bookmarks': 'http://localhost:8888',
+			'/access': 'http://localhost:8888',
+			'/login': 'http://localhost:8888'
+		}
 	},
 	test: {
 		expect: { requireAssertions: true },
