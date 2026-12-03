@@ -49,8 +49,8 @@
 {:else}
 	<p class="py-12 text-center text-surface-600-400">
 		{#if inFolder}
-			This folder is empty.{#if linkzData.write}
-				Drag a card onto it in the folder list to fill it.{/if}
+			This folder is empty.{#if linkzData.write}{' '}Drag a card onto it in the folder list to fill
+				it.{/if}
 		{:else}
 			There are no bookmarks here yet.
 		{/if}

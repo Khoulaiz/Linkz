@@ -68,18 +68,19 @@ export function normalizeTag(tag: string): string {
 	return tag.replace(/\s/g, '_');
 }
 
-/** post sends body as JSON to the bookmark with guid and returns the JSON answer. */
-async function post<T>(
-	guid: string,
-	action: string,
-	body: unknown,
-	fetchFn: typeof fetch
-): Promise<T> {
-	const res = await fetchFn(`/bookmarks/${encodeURIComponent(guid)}/${action}`, {
-		method: 'POST',
-		headers: { 'Content-Type': 'application/json' },
-		body: JSON.stringify(body)
-	});
+/** post sends body as JSON to path and returns the JSON answer; without a body it sends DELETE. */
+async function post<T>(path: string, body: unknown, fetchFn: typeof fetch): Promise<T> {
+	const action = body === undefined ? 'delete' : path.slice(path.lastIndexOf('/') + 1);
+	const res = await fetchFn(
+		path,
+		body === undefined
+			? { method: 'DELETE' }
+			: {
+					method: 'POST',
+					headers: { 'Content-Type': 'application/json' },
+					body: JSON.stringify(body)
+				}
+	);
 	const answer = (await res.json().catch(() => undefined)) as (T & { error?: string }) | undefined;
 	if (!res.ok || !answer) {
 		throw new Error(answer?.error ?? `${action} failed: ${res.status} ${res.statusText}`);
@@ -93,7 +94,7 @@ export async function saveTag(
 	tag: string,
 	fetchFn: typeof fetch = fetch
 ): Promise<string[]> {
-	return (await post<{ tags: string[] }>(guid, 'tags', { tag }, fetchFn)).tags;
+	return (await post<{ tags: string[] }>(bookmarkPath(guid, 'tags'), { tag }, fetchFn)).tags;
 }
 
 /**
@@ -105,7 +106,7 @@ export function moveBookmark(
 	folder: string,
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
-	return post<LinkzFile>(guid, 'move', { folder }, fetchFn);
+	return post<LinkzFile>(bookmarkPath(guid, 'move'), { folder }, fetchFn);
 }
 
 /**
@@ -117,7 +118,37 @@ export function editBookmark(
 	fields: { title: string; notes: string; url?: string },
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
-	return post<LinkzFile>(guid, 'edit', fields, fetchFn);
+	return post<LinkzFile>(bookmarkPath(guid, 'edit'), fields, fetchFn);
+}
+
+/**
+ * addFolder adds an empty folder to the folder with guid parent, or to the
+ * top level for "", and returns the changed file.
+ */
+export function addFolder(
+	parent: string,
+	fields: { title: string; notes: string },
+	fetchFn: typeof fetch = fetch
+): Promise<LinkzFile> {
+	return post<LinkzFile>('/folders', { parent, ...fields }, fetchFn);
+}
+
+/** addLink adds a bookmark to the folder with guid parent, like addFolder. */
+export function addLink(
+	parent: string,
+	fields: { title: string; url: string; notes: string },
+	fetchFn: typeof fetch = fetch
+): Promise<LinkzFile> {
+	return post<LinkzFile>('/bookmarks', { parent, ...fields }, fetchFn);
+}
+
+/** deleteBookmark deletes the bookmark with guid, a folder with all it holds, and returns the changed file. */
+export function deleteBookmark(guid: string, fetchFn: typeof fetch = fetch): Promise<LinkzFile> {
+	return post<LinkzFile>(`/bookmarks/${encodeURIComponent(guid)}`, undefined, fetchFn);
+}
+
+function bookmarkPath(guid: string, action: string): string {
+	return `/bookmarks/${encodeURIComponent(guid)}/${action}`;
 }
 
 /** bookmarkKey identifies b among its siblings; parentKey is the key of its folder. */
@@ -150,6 +181,16 @@ export function folderTree(bookmarks: Bookmark[], parentKey = 'root'): FolderNod
 		if (children.length) node.children = children;
 		return [node];
 	});
+}
+
+/** findBookmark returns the bookmark with guid, at any depth, or undefined. */
+export function findBookmark(bookmarks: Bookmark[], guid: string): Bookmark | undefined {
+	for (const b of bookmarks) {
+		if (b.guid === guid) return b;
+		const found = findBookmark(b.children ?? [], guid);
+		if (found) return found;
+	}
+	return undefined;
 }
 
 /** findFolder returns the folder with key, at any depth, or undefined. */

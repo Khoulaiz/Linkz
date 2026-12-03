@@ -113,7 +113,7 @@
 			aria-label="Edit {bookmark.title || host}"
 			onclick={(e) => editDialog.open(bookmark, e.currentTarget)}
 		>
-			<Icon icon={pencilIcon} class="size-3.5" aria-hidden="true" />
+			<Icon icon={pencilIcon} class="size-4.5 shrink-0" aria-hidden="true" />
 		</button>
 	{/if}
 	{#if bookmark.notes}
@@ -170,7 +170,7 @@
 							onclick={startEditing}
 							bind:this={addButton}
 						>
-							<Icon icon={plusIcon} class="size-3.5" aria-hidden="true" />
+							<Icon icon={plusIcon} class="size-4.5 shrink-0" aria-hidden="true" />
 						</button>
 					{/if}
 				</li>

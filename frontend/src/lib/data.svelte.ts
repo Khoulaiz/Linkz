@@ -63,18 +63,37 @@ class Drag {
 export const drag = new Drag();
 
 class Editing {
-	/** bookmark is the bookmark or folder in the edit dialog; the dialog is open while it is set. */
+	/** bookmark is the bookmark or folder in the edit dialog. */
 	bookmark = $state<Bookmark>();
+	/** parent is the GUID of the folder that gets a new folder or link, "" for the top level. */
+	parent = $state<string>();
+	/** kind is what is created in parent. */
+	kind = $state<'folder' | 'link'>('folder');
 	/** returnFocus gets the focus back when the dialog closes. */
 	returnFocus = $state<HTMLElement>();
 
+	/** open edits bookmark. */
 	open(bookmark: Bookmark, returnFocus: HTMLElement): void {
 		this.returnFocus = returnFocus;
+		this.parent = undefined;
 		this.bookmark = bookmark;
+	}
+
+	/** create asks for a new folder or link in the folder with GUID parent, "" for the top level. */
+	create(parent: string, returnFocus: HTMLElement, kind: 'folder' | 'link' = 'folder'): void {
+		this.returnFocus = returnFocus;
+		this.bookmark = undefined;
+		this.kind = kind;
+		this.parent = parent;
+	}
+
+	close(): void {
+		this.bookmark = undefined;
+		this.parent = undefined;
 	}
 }
 
-/** editing tells the edit dialog (see EditDialog) what to edit. */
+/** editing tells the edit dialog (see EditDialog) what to edit or create; it is open while either is set. */
 export const editing = new Editing();
 
 /** moveTo moves the bookmark with guid into folder ("" for the top level). */

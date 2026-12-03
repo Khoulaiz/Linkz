@@ -5,10 +5,13 @@ import (
 	"fmt"
 	"slices"
 	"time"
+
+	"github.com/rs/xid"
 )
 
 var (
-	// ErrNotAFolder is returned when the target of a move is not a folder.
+	// ErrNotAFolder is returned when the target of a move, or the parent of
+	// a new folder, is not a folder.
 	ErrNotAFolder = errors.New("target is not a folder")
 	// ErrMoveIntoItself is returned when a folder would be moved into itself
 	// or into one of its subfolders.
@@ -23,16 +26,9 @@ func (f *File) Move(guid, folder string, now time.Time) error {
 	if parent == nil {
 		return fmt.Errorf("%w: %s", ErrBookmarkNotFound, guid)
 	}
-	target := &f.Bookmarks
-	if folder != "" {
-		t := f.Find(folder)
-		switch {
-		case t == nil:
-			return fmt.Errorf("%w: %s", ErrBookmarkNotFound, folder)
-		case !t.IsFolder():
-			return fmt.Errorf("%w: %s", ErrNotAFolder, folder)
-		}
-		target = &t.Children
+	target, err := f.folder(folder)
+	if err != nil {
+		return err
 	}
 	if parent == target {
 		return nil
@@ -47,13 +43,65 @@ func (f *File) Move(guid, folder string, now time.Time) error {
 	*parent = slices.Delete(*parent, i, i+1)
 	// Look the target up again: deleting shifted elements, and target may
 	// point into one of them.
-	if folder == "" {
-		f.Bookmarks = append(f.Bookmarks, b)
-	} else {
-		t := f.Find(folder)
-		t.Children = append(t.Children, b)
-	}
+	target, _ = f.folder(folder)
+	*target = append(*target, b)
 	return nil
+}
+
+// AddFolder appends a new, empty folder with title and notes, without
+// surrounding white space, to the folder with guid parent, or to the top
+// level if parent is "". It returns the new folder's GUID.
+func (f *File) AddFolder(parent, title, notes string, now time.Time) (string, error) {
+	return f.add(parent, Bookmark{Children: []Bookmark{}}, title, notes, nil, now)
+}
+
+// AddLink appends a new bookmark with title, url and notes, like AddFolder.
+// The URL must be absolute (see Bookmark.Edit).
+func (f *File) AddLink(parent, title, url, notes string, now time.Time) (string, error) {
+	return f.add(parent, Bookmark{}, title, notes, &url, now)
+}
+
+// add appends b, filled in by Bookmark.Edit, to the folder parent.
+func (f *File) add(parent string, b Bookmark, title, notes string, url *string, now time.Time) (string, error) {
+	target, err := f.folder(parent)
+	if err != nil {
+		return "", err
+	}
+	if err := b.Edit(title, notes, url, now); err != nil {
+		return "", err
+	}
+	b.GUID, b.CreatedAt, b.UpdatedAt = xid.New().String(), now, now
+	*target = append(*target, b)
+	return b.GUID, nil
+}
+
+// Delete removes the bookmark with guid, and if it is a folder, everything
+// in it.
+func (f *File) Delete(guid string) error {
+	parent, i := f.locate(guid)
+	if parent == nil {
+		return fmt.Errorf("%w: %s", ErrBookmarkNotFound, guid)
+	}
+	// Delete keeps the slice non-nil, so a folder that becomes empty stays a
+	// folder.
+	*parent = slices.Delete(*parent, i, i+1)
+	return nil
+}
+
+// folder returns the children of the folder with guid, or the top level
+// for "".
+func (f *File) folder(guid string) (*[]Bookmark, error) {
+	if guid == "" {
+		return &f.Bookmarks, nil
+	}
+	b := f.Find(guid)
+	switch {
+	case b == nil:
+		return nil, fmt.Errorf("%w: %s", ErrBookmarkNotFound, guid)
+	case !b.IsFolder():
+		return nil, fmt.Errorf("%w: %s", ErrNotAFolder, guid)
+	}
+	return &b.Children, nil
 }
 
 // locate returns the slice that holds the bookmark with guid and its index

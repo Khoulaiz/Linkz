@@ -29,7 +29,8 @@ export default defineConfig({
 			'/data': 'http://localhost:8888',
 			'/bookmarks': 'http://localhost:8888',
 			'/access': 'http://localhost:8888',
-			'/login': 'http://localhost:8888'
+			'/login': 'http://localhost:8888',
+			'/folders': 'http://localhost:8888'
 		}
 	},
 	test: {
