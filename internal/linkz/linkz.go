@@ -4,6 +4,8 @@ package linkz
 import (
 	"bytes"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -31,6 +33,9 @@ var (
 // File is the top-level structure of a linkz file. See schema.LinkzFileJSON.
 type File struct {
 	Bookmarks []Bookmark `json:"bookmarks"`
+	// Unknown keeps members the schema allows but File does not know, so a
+	// rewritten file does not lose them.
+	Unknown jsontext.Value `json:",embed"`
 }
 
 // Bookmark is a single bookmark, or a group of bookmarks when Children is set.
@@ -43,6 +48,8 @@ type Bookmark struct {
 	CreatedAt time.Time  `json:"created_at,omitzero"`
 	UpdatedAt time.Time  `json:"updated_at,omitzero"`
 	Children  []Bookmark `json:"children,omitempty"`
+	// Unknown keeps members Bookmark does not know; see File.Unknown.
+	Unknown jsontext.Value `json:",embed"`
 }
 
 // Problem describes a single location in a linkz file that violates the schema.
@@ -114,7 +121,7 @@ func Parse(name string, data []byte) (*File, error) {
 	}
 
 	var f File
-	if err := json.Unmarshal(data, &f); err != nil {
+	if err := jsonv2.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("decode %s: %w", name, err)
 	}
 	return &f, nil

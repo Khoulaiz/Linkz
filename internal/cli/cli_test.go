@@ -211,14 +211,17 @@ func TestRun(t *testing.T) {
 	}
 }
 
+// testGUID is a valid xid, so files from linkzJSON need no repair.
+const testGUID = "9m4e2mr0ui3e8a215n4g"
+
 // linkzJSON returns a minimal valid linkz file with one bookmark titled title.
 func linkzJSON(title string) string {
-	return fmt.Sprintf(`{"bookmarks": [{"title": %q, "url": "https://example.com"}]}`, title)
+	return fmt.Sprintf(`{"bookmarks": [{"guid": %q, "title": %q, "url": "https://example.com"}]}`, testGUID, title)
 }
 
 // wantData is the /data response for a file created by linkzJSON.
 func wantData(title string) string {
-	return fmt.Sprintf(`{"bookmarks":[{"title":%q,"url":"https://example.com"}]}`, title)
+	return fmt.Sprintf(`{"bookmarks":[{"guid":%q,"title":%q,"url":"https://example.com"}]}`, testGUID, title)
 }
 
 func TestRunServesData(t *testing.T) {
@@ -892,4 +895,50 @@ func digestGet(t *testing.T, base, path, user, pass string) int {
 	response := hexSHA(ha1 + ":" + nonce + ":00000001:c1:auth:" + ha2)
 	return do(fmt.Sprintf(`Digest username=%q, realm="Linkz", nonce=%q, uri=%q, algorithm=SHA-256, qop=auth, nc=00000001, cnonce="c1", response=%q`,
 		user, nonce, path, response)).StatusCode
+}
+
+func TestLoadLinkzFileRepairs(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	original := `{"bookmarks":[` +
+		`{"guid":"` + testGUID + `","url":"https://ok.example","tags":["fine"]},` +
+		`{"guid":"","url":"https://a.example","tags":["two words"],"extra":true}]}`
+	require.NoError(t, os.WriteFile(path, []byte(original), 0o600))
+	before := time.Now().UTC().Add(-time.Second)
+
+	loaded, err := loadLinkzFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, 1, loaded.Repaired)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	reread, err := linkz.Parse(path, data)
+	require.NoError(t, err)
+	require.Len(t, reread.Bookmarks, 2)
+	ok, fixed := reread.Bookmarks[0], reread.Bookmarks[1]
+	assert.Equal(t, testGUID, ok.GUID)
+	assert.True(t, ok.UpdatedAt.IsZero(), "unchanged bookmarks keep updated_at")
+	assert.Equal(t, loaded.File.Bookmarks[1].GUID, fixed.GUID, "the served data matches the file")
+	assert.NotEmpty(t, fixed.GUID)
+	assert.Equal(t, []string{"two_words"}, fixed.Tags)
+	assert.True(t, fixed.UpdatedAt.After(before), "updated_at %v", fixed.UpdatedAt)
+	assert.Contains(t, string(data), `"extra": true`, "unknown members survive")
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "permissions are kept")
+	assert.Equal(t, info.ModTime(), loaded.ModTime)
+
+	again, err := loadLinkzFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, 0, again.Repaired)
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, string(data), string(after), "a repaired file is not rewritten again")
+}
+
+func TestSummaryShowsRepairs(t *testing.T) {
+	var out bytes.Buffer
+	loaded := &loadedFile{Path: "/x.json", File: &linkz.File{}, Repaired: 3}
+	require.NoError(t, writeSummary(&out, "", loaded, "http://localhost:1/ui/"))
+	assert.Contains(t, out.String(), "  Bookmarks:    0 in 0 folders\n  Repaired:     3 bookmarks (ids, tags); file rewritten\n  Web UI:")
 }

@@ -3,7 +3,7 @@ package cli
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -133,7 +133,7 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 			if err != nil {
 				return err
 			}
-			data, err := json.Marshal(loaded.File)
+			data, err := jsonv2.Marshal(loaded.File)
 			if err != nil {
 				return fmt.Errorf("encode linkz file: %w", err)
 			}
