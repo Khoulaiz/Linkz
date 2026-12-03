@@ -101,3 +101,57 @@ export function findFolder(
 	}
 	return undefined;
 }
+
+/**
+ * parseQuery turns search input into one pattern per word. The search ignores
+ * case unless the input mixes upper and lower case letters.
+ */
+export function parseQuery(input: string): RegExp[] {
+	const caseSensitive = /\p{Lu}/u.test(input) && /\p{Ll}/u.test(input);
+	return input
+		.split(/\s+/)
+		.filter(Boolean)
+		.map((w) => new RegExp(w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), caseSensitive ? 'gu' : 'giu'));
+}
+
+/** matches reports whether every pattern is found in the url, title or notes of b. */
+export function matches(b: Bookmark, patterns: RegExp[]): boolean {
+	const fields = [b.url, b.title, b.notes].filter((f): f is string => !!f);
+	return patterns.every((re) => fields.some((f) => f.search(re) >= 0));
+}
+
+/**
+ * filterBookmarks returns the bookmarks that match patterns. A folder stays
+ * with all its contents if it matches itself, else with its matching contents.
+ */
+export function filterBookmarks(bookmarks: Bookmark[], patterns: RegExp[]): Bookmark[] {
+	if (!patterns.length) return bookmarks;
+	return bookmarks.flatMap((b) => {
+		if (matches(b, patterns)) return [b];
+		if (!isFolder(b)) return [];
+		const children = filterBookmarks(b.children!, patterns);
+		return children.length ? [{ ...b, children }] : [];
+	});
+}
+
+/** Part is a piece of text that a search pattern matched, or not. */
+export interface Part {
+	text: string;
+	match: boolean;
+}
+
+/** highlight splits text into matched and unmatched parts; overlapping matches merge. */
+export function highlight(text: string, patterns: RegExp[]): Part[] {
+	const hit = new Array<boolean>(text.length).fill(false);
+	for (const re of patterns) {
+		for (const m of text.matchAll(re)) hit.fill(true, m.index, m.index + m[0].length);
+	}
+	const parts: Part[] = [];
+	for (let i = 0; i < text.length; ) {
+		let j = i;
+		while (j < text.length && hit[j] === hit[i]) j++;
+		parts.push({ text: text.slice(i, j), match: hit[i] });
+		i = j;
+	}
+	return parts;
+}

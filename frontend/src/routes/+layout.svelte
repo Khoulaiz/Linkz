@@ -7,6 +7,7 @@
 	import { countBookmarks, folderTree } from '#lib/linkz.ts';
 	import { linkzData, loadOnce } from '#lib/data.svelte.ts';
 	import FolderTree from '#lib/components/FolderTree.svelte';
+	import SearchField from '#lib/components/SearchField.svelte';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
 	import type { LayoutProps } from './$types';
 
@@ -61,6 +62,7 @@
 			{/each}
 		</div>
 	{:else if folders.length === 0}
+		<SearchField />
 		{@render children()}
 	{:else}
 		<div class="grid gap-6 md:grid-cols-[16rem_1fr] lg:grid-cols-[18rem_1fr]">
@@ -71,6 +73,7 @@
 				<FolderTree {folders} {selected} total={counts?.links ?? 0} />
 			</aside>
 			<div class="min-w-0">
+				<SearchField />
 				{@render children()}
 			</div>
 		</div>

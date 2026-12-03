@@ -2,6 +2,7 @@
 	import { Accordion } from '@skeletonlabs/skeleton-svelte';
 	import { bookmarkKey, countBookmarks, isFolder, type Bookmark } from '#lib/linkz.ts';
 	import LinkCard from './LinkCard.svelte';
+	import Highlight from './Highlight.svelte';
 	import BookmarkTree from './BookmarkTree.svelte';
 
 	let { bookmarks, path = 'root' }: { bookmarks: Bookmark[]; path?: string } = $props();
@@ -54,14 +55,18 @@
 					>
 						<path d="M3 6a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z" />
 					</svg>
-					<span class="flex-1 font-semibold">{bookmark.title || 'Untitled folder'}</span>
+					<span class="flex-1 font-semibold">
+						<Highlight text={bookmark.title || 'Untitled folder'} />
+					</span>
 					<span class="badge preset-tonal-surface text-xs">
 						{countBookmarks(bookmark.children!).links}
 					</span>
 				</Accordion.ItemTrigger>
 				<Accordion.ItemContent class="px-4 pb-4">
 					{#if bookmark.notes}
-						<p class="mb-3 text-sm whitespace-pre-line text-surface-700-300">{bookmark.notes}</p>
+						<p class="mb-3 text-sm whitespace-pre-line text-surface-700-300">
+							<Highlight text={bookmark.notes} />
+						</p>
 					{/if}
 					{#if bookmark.url}
 						<!-- A folder can carry its own link too; show it first. -->
