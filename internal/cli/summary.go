@@ -74,14 +74,14 @@ func uiURL(port uint16) string {
 	return "http://" + net.JoinHostPort("localhost", strconv.Itoa(int(port))) + server.UIPath + "/"
 }
 
-// countBookmarks counts entries with a URL as links and entries with
-// children as folders, at every depth.
+// countBookmarks counts entries with a URL as links and folders, also empty
+// ones, as folders, at every depth.
 func countBookmarks(bs []linkz.Bookmark) (links, folders int) {
 	for _, b := range bs {
 		if b.URL != "" {
 			links++
 		}
-		if len(b.Children) > 0 {
+		if b.IsFolder() {
 			folders++
 			l, f := countBookmarks(b.Children)
 			links += l

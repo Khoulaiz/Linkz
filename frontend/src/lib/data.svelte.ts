@@ -1,5 +1,5 @@
 // The linkz file, loaded once in the browser and shared by all routes.
-import { addTag, loadLinkz, parseQuery, type LinkzFile } from './linkz.ts';
+import { addTag, loadLinkz, moveBookmark, parseQuery, type LinkzFile } from './linkz.ts';
 
 class LinkzData {
 	file = $state<LinkzFile>();
@@ -39,3 +39,16 @@ class Search {
 
 /** search filters the shown bookmarks; it lasts across routes. */
 export const search = new Search();
+
+class Drag {
+	/** guid is the bookmark being dragged, if any. */
+	guid = $state<string>();
+}
+
+/** drag tells drop targets that a card is being dragged. */
+export const drag = new Drag();
+
+/** moveTo moves the bookmark with guid into folder ("" for the top level). */
+export async function moveTo(guid: string, folder: string): Promise<void> {
+	linkzData.file = await moveBookmark(guid, folder);
+}

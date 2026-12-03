@@ -3,6 +3,7 @@ package linkz
 import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -72,4 +73,59 @@ func Encode(f *File) ([]byte, error) {
 		return nil, fmt.Errorf("encode linkz file: %w", err)
 	}
 	return append(data, '\n'), nil
+}
+
+var (
+	// ErrBookmarkNotFound is returned when no bookmark has the given GUID.
+	ErrBookmarkNotFound = errors.New("bookmark not found")
+	// ErrInvalidTag is returned for an empty tag.
+	ErrInvalidTag = errors.New("invalid tag")
+	// ErrDuplicateTag is returned when a bookmark already has the tag.
+	ErrDuplicateTag = errors.New("bookmark already has this tag")
+)
+
+// Find returns the bookmark with guid at any depth, or nil.
+func (f *File) Find(guid string) *Bookmark {
+	var walk func(bs []Bookmark) *Bookmark
+	walk = func(bs []Bookmark) *Bookmark {
+		for i := range bs {
+			if bs[i].GUID == guid {
+				return &bs[i]
+			}
+			if b := walk(bs[i].Children); b != nil {
+				return b
+			}
+		}
+		return nil
+	}
+	if guid == "" {
+		return nil
+	}
+	return walk(f.Bookmarks)
+}
+
+// AddTag appends tag to b, with white space replaced by "_" as Repair does,
+// and sets UpdatedAt to now. It returns ErrInvalidTag for an empty tag and
+// ErrDuplicateTag if b has the tag already.
+func (b *Bookmark) AddTag(tag string, now time.Time) error {
+	tag = strings.Map(underscoreSpace, tag)
+	if tag == "" {
+		return ErrInvalidTag
+	}
+	if slices.Contains(b.Tags, tag) {
+		return fmt.Errorf("%w: %q", ErrDuplicateTag, tag)
+	}
+	b.Tags = append(slices.Clip(b.Tags), tag)
+	b.UpdatedAt = now
+	return nil
+}
+
+// Edit sets b's title and notes, without surrounding white space, and sets
+// UpdatedAt to now if that changes them.
+func (b *Bookmark) Edit(title, notes string, now time.Time) {
+	title, notes = strings.TrimSpace(title), strings.TrimSpace(notes)
+	if b.Title == title && b.Notes == notes {
+		return
+	}
+	b.Title, b.Notes, b.UpdatedAt = title, notes, now
 }

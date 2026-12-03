@@ -3,7 +3,6 @@ package cli
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
 	"errors"
 	"flag"
 	"fmt"
@@ -136,24 +135,24 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 			if loaded.RewriteErr != nil {
 				logger.Warn("serving repaired bookmarks without saving them", "err", loaded.RewriteErr)
 			}
-			data, err := jsonv2.Marshal(loaded.File)
+			bookmarks, err := newStore(loaded)
 			if err != nil {
-				return fmt.Errorf("encode linkz file: %w", err)
+				return err
 			}
 			if err := writeSummary(stdout, opts.activeConfig, loaded, uiURL(uint16(opts.port))); err != nil {
 				return err
 			}
-			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, data, logger)
+			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, bookmarks, logger)
 		},
 	}
 }
 
-// serve runs the web server on port until ctx is cancelled. data, a JSON
-// document, is served under /data. Unless bindExtern is
+// serve runs the web server on port until ctx is cancelled. bookmarks is
+// served under /data and changed through the API (see server.NewHandler). Unless bindExtern is
 // set, the server listens on localhost only and rejects requests for other
 // host names; with bindExtern it listens on all interfaces. A non-empty
 // password requires HTTP Digest auth for every request.
-func serve(ctx context.Context, port uint16, bindExtern bool, password string, data []byte, logger *slog.Logger) error {
+func serve(ctx context.Context, port uint16, bindExtern bool, password string, bookmarks server.Bookmarks, logger *slog.Logger) error {
 	host := "localhost"
 	if bindExtern {
 		host = ""
@@ -168,7 +167,7 @@ func serve(ctx context.Context, port uint16, bindExtern bool, password string, d
 	if err != nil {
 		return fmt.Errorf("load frontend: %w", err)
 	}
-	handler := server.NewHandler(data, ui, logger)
+	handler := server.NewHandler(bookmarks, ui, logger)
 	if password != "" {
 		handler = server.DigestAuth(password, logger)(handler)
 	}

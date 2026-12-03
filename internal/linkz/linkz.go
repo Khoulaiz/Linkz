@@ -38,7 +38,8 @@ type File struct {
 	Unknown jsontext.Value `json:",embed"`
 }
 
-// Bookmark is a single bookmark, or a group of bookmarks when Children is set.
+// Bookmark is a single bookmark, or a folder of bookmarks when Children is
+// not nil; an empty folder has an empty, non-nil Children.
 type Bookmark struct {
 	GUID      string     `json:"guid,omitempty"`
 	Title     string     `json:"title,omitempty"`
@@ -47,10 +48,13 @@ type Bookmark struct {
 	Tags      []string   `json:"tags,omitempty"`
 	CreatedAt time.Time  `json:"created_at,omitzero"`
 	UpdatedAt time.Time  `json:"updated_at,omitzero"`
-	Children  []Bookmark `json:"children,omitempty"`
+	Children  []Bookmark `json:"children,omitzero"` // omitzero keeps an empty folder's []
 	// Unknown keeps members Bookmark does not know; see File.Unknown.
 	Unknown jsontext.Value `json:",embed"`
 }
+
+// IsFolder reports whether b is a folder, which may be empty.
+func (b *Bookmark) IsFolder() bool { return b.Children != nil }
 
 // Problem describes a single location in a linkz file that violates the schema.
 type Problem struct {

@@ -93,11 +93,6 @@ func TestParseSchemaViolation(t *testing.T) {
 			want: []Problem{{Line: 2, Column: 11, Pointer: "/bookmarks/0/children/0/url", Message: "got number, want string"}},
 		},
 		{
-			name: "empty children",
-			data: "{\"bookmarks\": [{\"children\": []}]}",
-			want: []Problem{{Line: 1, Column: 29, Pointer: "/bookmarks/0/children", Message: "minItems: got 0, want 1"}},
-		},
-		{
 			name: "invalid date-time",
 			data: "{\"bookmarks\": [{\"url\": \"u\", \"created_at\": \"yesterday\"}]}",
 			want: []Problem{{Line: 1, Column: 43, Pointer: "/bookmarks/0/created_at", Message: "'yesterday' is not valid date-time: less than 20 characters long"}},
@@ -277,4 +272,19 @@ func TestParseLenient(t *testing.T) {
 			assert.NotContains(t, string(out), `"Title"`)
 		})
 	}
+}
+
+func TestParseEmptyFolder(t *testing.T) {
+	f, err := Parse("f.json", []byte(`{"bookmarks":[{"title":"F","children":[]},{"url":"u"}]}`))
+	require.NoError(t, err)
+
+	assert.True(t, f.Bookmarks[0].IsFolder())
+	assert.False(t, f.Bookmarks[1].IsFolder())
+
+	out, err := Encode(f)
+	require.NoError(t, err)
+	assert.Contains(t, string(out), `"children": []`, "an empty folder stays a folder when written")
+	again, err := Parse("f.json", out)
+	require.NoError(t, err)
+	assert.True(t, again.Bookmarks[0].IsFolder())
 }

@@ -98,3 +98,95 @@ func TestEncodeKeepsUnknownMembers(t *testing.T) {
 	assert.JSONEq(t, string(data), string(out))
 	assert.Equal(t, byte('\n'), out[len(out)-1])
 }
+
+func TestAddTag(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name     string
+		tags     []string
+		tag      string
+		wantTags []string
+		wantErr  error
+	}{
+		{name: "first tag", tag: "go", wantTags: []string{"go"}},
+		{name: "appended", tags: []string{"a"}, tag: "b", wantTags: []string{"a", "b"}},
+		{name: "space becomes underscore", tags: []string{"a"}, tag: "two words", wantTags: []string{"a", "two_words"}},
+		{name: "duplicate", tags: []string{"a", "b"}, tag: "b", wantTags: []string{"a", "b"}, wantErr: ErrDuplicateTag},
+		{name: "duplicate after the fix", tags: []string{"a_b"}, tag: "a b", wantTags: []string{"a_b"}, wantErr: ErrDuplicateTag},
+		{name: "other case is another tag", tags: []string{"go"}, tag: "Go", wantTags: []string{"go", "Go"}},
+		{name: "empty", tags: []string{"a"}, tag: "", wantTags: []string{"a"}, wantErr: ErrInvalidTag},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := Bookmark{Tags: tc.tags}
+
+			err := b.AddTag(tc.tag, now)
+
+			assert.Equal(t, tc.wantTags, b.Tags)
+			if tc.wantErr != nil {
+				require.ErrorIs(t, err, tc.wantErr)
+				assert.True(t, b.UpdatedAt.IsZero(), "a rejected tag must not touch updated_at")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, now, b.UpdatedAt)
+		})
+	}
+}
+
+func TestAddTagKeepsOriginalSlice(t *testing.T) {
+	tags := make([]string, 1, 4)
+	tags[0] = "a"
+	b := Bookmark{Tags: tags}
+	old := b
+
+	require.NoError(t, b.AddTag("b", time.Now()))
+
+	assert.Equal(t, []string{"a"}, old.Tags, "a copy taken before AddTag must stay usable to undo it")
+	assert.Equal(t, "", tags[:2][1])
+}
+
+func TestFind(t *testing.T) {
+	f := &File{Bookmarks: []Bookmark{
+		{GUID: "a", URL: "u"},
+		{GUID: "f", Children: []Bookmark{{GUID: "c", URL: "v"}}},
+	}}
+
+	assert.Equal(t, "u", f.Find("a").URL)
+	assert.Equal(t, "v", f.Find("c").URL)
+	assert.Nil(t, f.Find("x"))
+	assert.Nil(t, f.Find(""))
+
+	f.Find("c").Tags = []string{"t"}
+	assert.Equal(t, []string{"t"}, f.Bookmarks[1].Children[0].Tags, "Find returns the bookmark itself, not a copy")
+}
+
+func TestEdit(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name        string
+		title       string
+		notes       string
+		wantTitle   string
+		wantNotes   string
+		wantUpdated bool
+	}{
+		{name: "changed", title: "New", notes: "line 1\nline 2", wantTitle: "New", wantNotes: "line 1\nline 2", wantUpdated: true},
+		{name: "white space trimmed", title: "  New ", notes: "\nn\n", wantTitle: "New", wantNotes: "n", wantUpdated: true},
+		{name: "notes removed", title: "Old", notes: "", wantTitle: "Old", wantNotes: "", wantUpdated: true},
+		{name: "unchanged", title: "Old ", notes: "old notes", wantTitle: "Old", wantNotes: "old notes"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := Bookmark{Title: "Old", Notes: "old notes", Children: []Bookmark{}}
+
+			b.Edit(tc.title, tc.notes, now)
+
+			assert.Equal(t, tc.wantTitle, b.Title)
+			assert.Equal(t, tc.wantNotes, b.Notes)
+			assert.Equal(t, tc.wantUpdated, b.UpdatedAt.Equal(now))
+		})
+	}
+}

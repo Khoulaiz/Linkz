@@ -1,7 +1,11 @@
 package server
 
 import (
+	"cmp"
 	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -14,6 +18,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"linkz/internal/linkz"
 )
 
 // testUI stands in for the embedded frontend build.
@@ -22,6 +28,52 @@ var testUI = fstest.MapFS{
 	"200.html":                    {Data: []byte("<html>fallback</html>")},
 	"robots.txt":                  {Data: []byte("User-agent: *")},
 	"_app/immutable/entry/app.js": {Data: []byte("console.log(1)")},
+}
+
+// fakeBookmarks is a Bookmarks with one bookmark, guid "b1", tagged "a".
+type fakeBookmarks struct {
+	err error // returned by AddTag if set
+}
+
+func (f *fakeBookmarks) JSON() []byte { return []byte(`{"bookmarks":[]}`) }
+
+func (f *fakeBookmarks) AddTag(guid, tag string) ([]string, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if guid != "b1" {
+		return nil, linkz.ErrBookmarkNotFound
+	}
+	b := linkz.Bookmark{Tags: []string{"a"}}
+	if err := b.AddTag(tag, time.Now()); err != nil {
+		return nil, err
+	}
+	return b.Tags, nil
+}
+
+func (f *fakeBookmarks) Move(guid, folder string) ([]byte, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	file := &linkz.File{Bookmarks: []linkz.Bookmark{
+		{GUID: "b1", URL: "u"},
+		{GUID: "f1", Children: []linkz.Bookmark{{GUID: "b2", URL: "v"}}},
+	}}
+	if err := file.Move(guid, folder, time.Time{}); err != nil {
+		return nil, err
+	}
+	return []byte(`{"moved":true}`), nil
+}
+
+func (f *fakeBookmarks) Edit(guid, title, notes string) ([]byte, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	if guid != "b1" {
+		return nil, linkz.ErrBookmarkNotFound
+	}
+	b, err := json.Marshal(map[string]string{"title": title, "notes": notes})
+	return b, err
 }
 
 func discardLogger() *slog.Logger {
@@ -60,7 +112,7 @@ func TestHandler(t *testing.T) {
 		{name: "root", method: http.MethodGet, path: "/", wantStatus: http.StatusNotFound},
 	}
 
-	h := NewHandler([]byte(`{"bookmarks":[]}`), testUI, discardLogger())
+	h := NewHandler(&fakeBookmarks{}, testUI, discardLogger())
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
@@ -114,7 +166,7 @@ func waitDone(t *testing.T, done <-chan error) error {
 }
 
 func TestServeAnswersAndShutsDown(t *testing.T) {
-	url, cancel, done := startServe(t, NewHandler([]byte(`{"bookmarks":[]}`), testUI, discardLogger()))
+	url, cancel, done := startServe(t, NewHandler(&fakeBookmarks{}, testUI, discardLogger()))
 
 	resp, err := http.Get(url + "/data")
 	require.NoError(t, err)
@@ -180,13 +232,13 @@ func TestServeReturnsListenerError(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, ln.Close())
 
-	err = Serve(t.Context(), ln, NewHandler(nil, testUI, discardLogger()), discardLogger())
+	err = Serve(t.Context(), ln, NewHandler(&fakeBookmarks{}, testUI, discardLogger()), discardLogger())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "serve")
 }
 
 func TestServeShutsDownWithUnusedConnection(t *testing.T) {
-	url, cancel, done := startServe(t, NewHandler(nil, testUI, discardLogger()))
+	url, cancel, done := startServe(t, NewHandler(&fakeBookmarks{}, testUI, discardLogger()))
 
 	// Browsers open connections ahead of time and may never send a request on them.
 	conn, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
@@ -198,4 +250,124 @@ func TestServeShutsDownWithUnusedConnection(t *testing.T) {
 	cancel()
 	require.NoError(t, waitDone(t, done))
 	assert.Less(t, time.Since(start), time.Second, "an unused connection must not delay shutdown")
+}
+
+func TestAddTagEndpoint(t *testing.T) {
+	tests := []struct {
+		name        string
+		path        string
+		contentType string
+		body        string
+		storeErr    error
+		wantStatus  int
+		wantBody    string
+	}{
+		{name: "added", path: "/bookmarks/b1/tags", body: `{"tag":"new tag"}`, wantStatus: http.StatusOK, wantBody: `{"tags":["a","new_tag"]}`},
+		{name: "content type with charset", path: "/bookmarks/b1/tags", contentType: "application/json; charset=utf-8", body: `{"tag":"x"}`, wantStatus: http.StatusOK, wantBody: `{"tags":["a","x"]}`},
+		{name: "duplicate", path: "/bookmarks/b1/tags", body: `{"tag":"a"}`, wantStatus: http.StatusConflict},
+		{name: "empty tag", path: "/bookmarks/b1/tags", body: `{"tag":""}`, wantStatus: http.StatusBadRequest},
+		{name: "unknown bookmark", path: "/bookmarks/nope/tags", body: `{"tag":"x"}`, wantStatus: http.StatusNotFound},
+		{name: "not JSON", path: "/bookmarks/b1/tags", body: `tag=x`, wantStatus: http.StatusBadRequest},
+		{name: "body too large", path: "/bookmarks/b1/tags", body: `{"tag":"` + strings.Repeat("x", maxBodySize) + `"}`, wantStatus: http.StatusBadRequest},
+		{name: "form post from another site", path: "/bookmarks/b1/tags", contentType: "text/plain", body: `{"tag":"x"}`, wantStatus: http.StatusUnsupportedMediaType},
+		{name: "file changed on disk", path: "/bookmarks/b1/tags", body: `{"tag":"x"}`, storeErr: fmt.Errorf("%w: changed", ErrConflict), wantStatus: http.StatusConflict},
+		{name: "write failed", path: "/bookmarks/b1/tags", body: `{"tag":"x"}`, storeErr: errors.New("disk full"), wantStatus: http.StatusInternalServerError, wantBody: `{"error":"disk full"}`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", cmp.Or(tc.contentType, "application/json"))
+			rec := httptest.NewRecorder()
+
+			h.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+			if tc.wantBody != "" {
+				assert.JSONEq(t, tc.wantBody, rec.Body.String())
+			} else {
+				assert.Contains(t, rec.Body.String(), `"error"`)
+			}
+		})
+	}
+}
+
+func TestMoveEndpoint(t *testing.T) {
+	tests := []struct {
+		name        string
+		path        string
+		contentType string
+		body        string
+		storeErr    error
+		wantStatus  int
+		wantBody    string
+	}{
+		{name: "into folder", path: "/bookmarks/b1/move", body: `{"folder":"f1"}`, wantStatus: http.StatusOK, wantBody: `{"moved":true}`},
+		{name: "to top level", path: "/bookmarks/b1/move", body: `{"folder":""}`, wantStatus: http.StatusOK, wantBody: `{"moved":true}`},
+		{name: "unknown bookmark", path: "/bookmarks/x/move", body: `{"folder":"f1"}`, wantStatus: http.StatusNotFound},
+		{name: "target is a link", path: "/bookmarks/b2/move", body: `{"folder":"b1"}`, wantStatus: http.StatusConflict},
+		{name: "last in folder", path: "/bookmarks/b2/move", body: `{"folder":""}`, wantStatus: http.StatusOK, wantBody: `{"moved":true}`},
+		{name: "into itself", path: "/bookmarks/f1/move", body: `{"folder":"f1"}`, wantStatus: http.StatusConflict},
+		{name: "not JSON", path: "/bookmarks/b1/move", body: `x`, wantStatus: http.StatusBadRequest},
+		{name: "form post from another site", path: "/bookmarks/b1/move", contentType: "text/plain", body: `{"folder":""}`, wantStatus: http.StatusUnsupportedMediaType},
+		{name: "write failed", path: "/bookmarks/b1/move", body: `{"folder":"f1"}`, storeErr: errors.New("disk full"), wantStatus: http.StatusInternalServerError, wantBody: `{"error":"disk full"}`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", cmp.Or(tc.contentType, "application/json"))
+			rec := httptest.NewRecorder()
+
+			h.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			assert.Equal(t, "application/json", rec.Header().Get("Content-Type"))
+			if tc.wantBody != "" {
+				assert.JSONEq(t, tc.wantBody, rec.Body.String())
+			} else {
+				assert.Contains(t, rec.Body.String(), `"error"`)
+			}
+		})
+	}
+}
+
+func TestEditEndpoint(t *testing.T) {
+	tests := []struct {
+		name        string
+		path        string
+		contentType string
+		body        string
+		storeErr    error
+		wantStatus  int
+		wantBody    string
+	}{
+		{name: "edited", path: "/bookmarks/b1/edit", body: `{"title":"T","notes":"N"}`, wantStatus: http.StatusOK, wantBody: `{"title":"T","notes":"N"}`},
+		{name: "missing fields are empty", path: "/bookmarks/b1/edit", body: `{}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":""}`},
+		{name: "unknown bookmark", path: "/bookmarks/x/edit", body: `{"title":"T"}`, wantStatus: http.StatusNotFound},
+		{name: "not JSON", path: "/bookmarks/b1/edit", body: `x`, wantStatus: http.StatusBadRequest},
+		{name: "form post from another site", path: "/bookmarks/b1/edit", contentType: "text/plain", body: `{"title":"T"}`, wantStatus: http.StatusUnsupportedMediaType},
+		{name: "file changed on disk", path: "/bookmarks/b1/edit", body: `{"title":"T"}`, storeErr: fmt.Errorf("%w: changed", ErrConflict), wantStatus: http.StatusConflict},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", cmp.Or(tc.contentType, "application/json"))
+			rec := httptest.NewRecorder()
+
+			h.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantBody != "" {
+				assert.JSONEq(t, tc.wantBody, rec.Body.String())
+			} else {
+				assert.Contains(t, rec.Body.String(), `"error"`)
+			}
+		})
+	}
 }
