@@ -4,6 +4,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -12,7 +13,8 @@ import (
 )
 
 // Repair fixes f in place so the UI can rely on it: every bookmark gets a
-// valid, unique xid as GUID, and white space in tags becomes "_". Each
+// valid, unique xid as GUID, white space in tags becomes "_" and a bookmark
+// lists each tag only once (the UI uses tags as keys). Each
 // changed bookmark's UpdatedAt is set to now. Repair returns the number of
 // changed bookmarks.
 func Repair(f *File, now time.Time) int {
@@ -28,11 +30,9 @@ func Repair(f *File, now time.Time) int {
 				changed = true
 			}
 			seen[b.GUID] = true
-			for j, tag := range b.Tags {
-				if fixed := strings.Map(underscoreSpace, tag); fixed != tag {
-					b.Tags[j] = fixed
-					changed = true
-				}
+			if tags, fixed := fixTags(b.Tags); fixed {
+				b.Tags = tags
+				changed = true
 			}
 			if changed {
 				b.UpdatedAt = now
@@ -43,6 +43,19 @@ func Repair(f *File, now time.Time) int {
 		return n
 	}
 	return walk(f.Bookmarks)
+}
+
+// fixTags returns tags with white space replaced by "_" and repeats removed,
+// and whether that changed anything.
+func fixTags(tags []string) ([]string, bool) {
+	out := make([]string, 0, len(tags))
+	for _, tag := range tags {
+		tag = strings.Map(underscoreSpace, tag)
+		if !slices.Contains(out, tag) {
+			out = append(out, tag)
+		}
+	}
+	return out, !slices.Equal(out, tags)
 }
 
 func underscoreSpace(r rune) rune {

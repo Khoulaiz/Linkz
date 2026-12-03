@@ -2,6 +2,7 @@ package linkz
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -249,6 +250,31 @@ func TestParseGUID(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tc.guid, f.Bookmarks[0].GUID)
 			assert.Equal(t, tc.guid == "", xidErr != nil)
+		})
+	}
+}
+
+func TestParseLenient(t *testing.T) {
+	tests := []struct {
+		name      string
+		bookmark  string
+		wantTitle string
+	}{
+		{name: "repeated name, the last wins", bookmark: `{"url":"u","title":"x","title":"y"}`, wantTitle: "y"},
+		{name: "name in other case", bookmark: `{"url":"u","Title":"Upper"}`, wantTitle: "Upper"},
+		{name: "invalid UTF-8", bookmark: "{\"url\":\"u\",\"title\":\"a\xffb\"}", wantTitle: "a�b"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := Parse("f.json", []byte(`{"bookmarks":[`+tc.bookmark+`]}`))
+			require.NoError(t, err)
+			assert.Equal(t, tc.wantTitle, f.Bookmarks[0].Title)
+
+			out, err := Encode(f)
+			require.NoError(t, err)
+			assert.Equal(t, 1, strings.Count(string(out), `"title"`), "written once, in lower case: %s", out)
+			assert.NotContains(t, string(out), `"Title"`)
 		})
 	}
 }

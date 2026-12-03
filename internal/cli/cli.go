@@ -133,6 +133,9 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 			if err != nil {
 				return err
 			}
+			if loaded.RewriteErr != nil {
+				logger.Warn("serving repaired bookmarks without saving them", "err", loaded.RewriteErr)
+			}
 			data, err := jsonv2.Marshal(loaded.File)
 			if err != nil {
 				return fmt.Errorf("encode linkz file: %w", err)
