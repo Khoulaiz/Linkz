@@ -13,12 +13,12 @@
 		inFolder = false
 	}: { bookmarks: Bookmark[]; path?: string; inFolder?: boolean } = $props();
 
-	const shown = $derived(filterBookmarks(bookmarks, search.patterns));
+	const shown = $derived(filterBookmarks(bookmarks, search.terms));
 	const count = $derived(countBookmarks(shown).links);
-	const caseSensitive = $derived(search.patterns.some((re) => !re.flags.includes('i')));
+	const caseSensitive = $derived(search.terms.some((t) => !t.re.flags.includes('i')));
 </script>
 
-{#if search.patterns.length && shown.length}
+{#if search.terms.length && shown.length}
 	<p class="mb-4 text-sm text-surface-600-400" aria-live="polite">
 		{count === 1 ? '1 bookmark matches' : `${count} bookmarks match`}
 		“{search.query.trim()}”{inFolder ? ' in this folder' : ''}
@@ -30,13 +30,16 @@
 	{#key search.query}
 		<BookmarkTree bookmarks={shown} {path} />
 	{/key}
-{:else if search.patterns.length}
+{:else if search.terms.length}
 	<div class="flex flex-col items-center gap-2 py-16 text-center">
 		<Icon icon={searchX} class="size-12 text-surface-400-600" aria-hidden="true" />
 		<p class="h5">Nothing matches “{search.query.trim()}”</p>
 		<p class="max-w-md text-sm text-surface-600-400">
-			A bookmark is shown only if its title, URL or notes contain every word you typed. Try fewer or
-			shorter words{#if inFolder}, or <a class="anchor" href={resolve('/')}>
+			A bookmark is shown only if its title, URL or notes contain every word you typed, and its tags
+			every #word. Try fewer or shorter words{#if inFolder}, or <a
+					class="anchor"
+					href={resolve('/')}
+				>
 					search all bookmarks
 				</a>{/if}. {#if caseSensitive}
 				Mixed upper and lower case makes the search case sensitive.{/if}

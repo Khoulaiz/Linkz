@@ -1,5 +1,5 @@
 // The linkz file, loaded once in the browser and shared by all routes.
-import { loadLinkz, parseQuery, type LinkzFile } from './linkz.ts';
+import { addTag, loadLinkz, parseQuery, type LinkzFile } from './linkz.ts';
 
 class LinkzData {
 	file = $state<LinkzFile>();
@@ -21,9 +21,20 @@ export function loadOnce(): void {
 }
 
 class Search {
-	/** query is the search input, set after the user stops typing. */
+	/** text is what the search field shows. */
+	text = $state('');
+	/** query is the search text in effect, set after the user stops typing. */
 	query = $state('');
-	patterns = $derived(parseQuery(this.query));
+	terms = $derived(parseQuery(this.query));
+	/** focusField puts the cursor into the search field; the field sets it. */
+	focusField = () => {};
+
+	/** addTag adds "#tag" to the search and applies it at once. */
+	addTag(tag: string): void {
+		this.text = addTag(this.text, tag);
+		this.query = this.text;
+		this.focusField();
+	}
 }
 
 /** search filters the shown bookmarks; it lasts across routes. */

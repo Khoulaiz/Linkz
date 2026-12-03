@@ -8,7 +8,7 @@
 	const url = $derived(bookmark.url ?? '');
 	const host = $derived(hostname(url));
 	// While searching, show the whole URL so matches outside the host are visible.
-	const shownUrl = $derived(search.patterns.length ? url.replace(/^https?:\/\//, '') : host);
+	const shownUrl = $derived(search.terms.length ? url.replace(/^https?:\/\//, '') : host);
 </script>
 
 <article
@@ -24,7 +24,7 @@
 		<span class="leading-snug font-semibold break-words">
 			<Highlight text={bookmark.title || host} />
 		</span>
-		<span class="text-xs break-all text-surface-600-400 {search.patterns.length ? '' : 'truncate'}">
+		<span class="text-xs break-all text-surface-600-400 {search.terms.length ? '' : 'truncate'}">
 			<Highlight text={shownUrl} />
 		</span>
 	</a>
@@ -34,9 +34,19 @@
 		</p>
 	{/if}
 	{#if bookmark.tags?.length}
-		<ul class="mt-auto flex flex-wrap gap-1 pt-1" aria-label="Tags">
+		<!-- z-10: above the link that covers the whole card. -->
+		<ul class="relative z-10 mt-auto flex flex-wrap gap-1 pt-1" aria-label="Tags">
 			{#each bookmark.tags as tag (tag)}
-				<li class="badge preset-tonal-secondary text-xs">{tag}</li>
+				<li>
+					<button
+						type="button"
+						class="badge preset-tonal-secondary text-xs hover:preset-filled-secondary-500"
+						title="Search for #{tag}"
+						onclick={() => search.addTag(tag)}
+					>
+						<span>#<Highlight text={tag} tag /></span>
+					</button>
+				</li>
 			{/each}
 		</ul>
 	{/if}

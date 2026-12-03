@@ -102,56 +102,99 @@ export function findFolder(
 	return undefined;
 }
 
+/** Term is one search word; a tag term (written "#word") searches the tags. */
+export interface Term {
+	re: RegExp;
+	tag: boolean;
+}
+
 /**
- * parseQuery turns search input into one pattern per word. The search ignores
+ * parseQuery turns search input into one term per word. The search ignores
  * case unless the input mixes upper and lower case letters.
  */
-export function parseQuery(input: string): RegExp[] {
+export function parseQuery(input: string): Term[] {
 	const caseSensitive = /\p{Lu}/u.test(input) && /\p{Ll}/u.test(input);
 	return input
 		.split(/\s+/)
 		.filter(Boolean)
-		.map((w) => new RegExp(w.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'), caseSensitive ? 'gu' : 'giu'));
-}
-
-/** matches reports whether every pattern is found in the url, title or notes of b. */
-export function matches(b: Bookmark, patterns: RegExp[]): boolean {
-	const fields = [b.url, b.title, b.notes].filter((f): f is string => !!f);
-	return patterns.every((re) => fields.some((f) => f.search(re) >= 0));
+		.flatMap((w) => {
+			const tag = w.startsWith('#');
+			const text = tag ? w.slice(1) : w;
+			if (!text) return []; // a lone "#"
+			const re = new RegExp(
+				text.replace(/[.*+?^${}()|[\]\\/]/g, '\\$&'),
+				caseSensitive ? 'gu' : 'giu'
+			);
+			return [{ re, tag }];
+		});
 }
 
 /**
- * filterBookmarks returns the bookmarks that match patterns. A folder stays
+ * matches reports whether every term is found in b: a tag term in one of its
+ * tags, any other term in its url, title or notes.
+ */
+export function matches(b: Bookmark, terms: Term[]): boolean {
+	const fields = [b.url, b.title, b.notes].filter((f): f is string => !!f);
+	return terms.every(({ re, tag }) =>
+		(tag ? (b.tags ?? []) : fields).some((f) => f.search(re) >= 0)
+	);
+}
+
+/**
+ * filterBookmarks returns the bookmarks that match terms. A folder stays
  * with all its contents if it matches itself, else with its matching contents.
  */
-export function filterBookmarks(bookmarks: Bookmark[], patterns: RegExp[]): Bookmark[] {
-	if (!patterns.length) return bookmarks;
+export function filterBookmarks(bookmarks: Bookmark[], terms: Term[]): Bookmark[] {
+	if (!terms.length) return bookmarks;
 	return bookmarks.flatMap((b) => {
-		if (matches(b, patterns)) return [b];
+		if (matches(b, terms)) return [b];
 		if (!isFolder(b)) return [];
-		const children = filterBookmarks(b.children!, patterns);
+		const children = filterBookmarks(b.children!, terms);
 		return children.length ? [{ ...b, children }] : [];
 	});
 }
 
-/** Part is a piece of text that a search pattern matched, or not. */
+/** Part is a piece of text that a search term matched, or not. */
 export interface Part {
 	text: string;
 	match: boolean;
 }
 
-/** highlight splits text into matched and unmatched parts; overlapping matches merge. */
-export function highlight(text: string, patterns: RegExp[]): Part[] {
+/**
+ * highlight splits text into matched and unmatched parts; overlapping matches
+ * merge. Only tag terms apply to a tag, only the other terms to other text.
+ */
+export function highlight(text: string, terms: Term[], tag = false): Part[] {
 	const hit = new Array<boolean>(text.length).fill(false);
-	for (const re of patterns) {
-		for (const m of text.matchAll(re)) hit.fill(true, m.index, m.index + m[0].length);
+	for (const t of terms) {
+		if (t.tag !== tag) continue;
+		for (const m of text.matchAll(t.re)) hit.fill(true, m.index, m.index + m[0].length);
 	}
 	const parts: Part[] = [];
-	for (let i = 0; i < text.length; ) {
+	for (let i = 0; i < text.length;) {
 		let j = i;
 		while (j < text.length && hit[j] === hit[i]) j++;
 		parts.push({ text: text.slice(i, j), match: hit[i] });
 		i = j;
 	}
 	return parts;
+}
+
+/** links returns the bookmarks with a URL, at every depth. */
+export function links(bookmarks: Bookmark[]): Bookmark[] {
+	return bookmarks.flatMap((b) => [...(b.url ? [b] : []), ...links(b.children ?? [])]);
+}
+
+/**
+ * addTag returns the search text with a "#tag" word appended, or text itself
+ * if it already has that word. The tag is lowercased if it would otherwise
+ * make a case-insensitive search case sensitive.
+ */
+export function addTag(text: string, tag: string): string {
+	const words = text.split(/\s+/).filter(Boolean);
+	const sensitive = (t: string) => parseQuery(t).some((term) => !term.re.flags.includes('i'));
+	let word = `#${tag}`;
+	if (!sensitive(text) && sensitive(`${text} ${word}`)) word = word.toLowerCase();
+	if (words.some((w) => w.toLowerCase() === word.toLowerCase())) return text;
+	return [...words, word].join(' ');
 }
