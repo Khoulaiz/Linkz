@@ -25,11 +25,15 @@ type loadedFile struct {
 	// ModTime is the file's modification time when it was read.
 	ModTime time.Time
 	File    *linkz.File
+	// Repaired is the number of bookmarks fixed while loading; the file was
+	// rewritten if it is not 0. See linkz.Repair.
+	Repaired int
 }
 
 // loadLinkzFile reads, validates and parses the linkz file at path. path may
 // be relative to the working directory and may start with "~" for the home
-// directory.
+// directory. Bookmarks that need a repair (see linkz.Repair) are fixed and the
+// file is rewritten.
 func loadLinkzFile(path string) (*loadedFile, error) {
 	resolved, err := absPath(path)
 	if err != nil {
@@ -55,7 +59,49 @@ func loadLinkzFile(path string) (*loadedFile, error) {
 	if err != nil {
 		return nil, fmt.Errorf("parse linkz file: %w", err)
 	}
-	return &loadedFile{Path: resolved, ModTime: info.ModTime(), File: f}, nil
+
+	loaded := &loadedFile{Path: resolved, ModTime: info.ModTime(), File: f}
+	loaded.Repaired = linkz.Repair(f, time.Now().UTC().Truncate(time.Millisecond))
+	if loaded.Repaired == 0 {
+		return loaded, nil
+	}
+	repaired, err := linkz.Encode(f)
+	if err != nil {
+		return nil, err
+	}
+	if err := replaceFile(resolved, repaired, info.Mode().Perm()); err != nil {
+		return nil, fmt.Errorf("rewrite repaired linkz file: %w", err)
+	}
+	if info, err = os.Stat(resolved); err != nil {
+		return nil, fmt.Errorf("rewrite repaired linkz file: %w", err)
+	}
+	loaded.ModTime = info.ModTime()
+	return loaded, nil
+}
+
+// replaceFile writes data to path through a temporary file and a rename, so
+// a failed write never leaves a truncated file behind.
+func replaceFile(path string, data []byte, perm iofs.FileMode) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
+	if err != nil {
+		return fmt.Errorf("create temporary file: %w", err)
+	}
+	defer os.Remove(tmp.Name()) // fails harmlessly after the rename
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("write %s: %w", tmp.Name(), err)
+	}
+	if err := tmp.Chmod(perm); err != nil {
+		_ = tmp.Close()
+		return fmt.Errorf("chmod %s: %w", tmp.Name(), err)
+	}
+	if err := tmp.Close(); err != nil {
+		return fmt.Errorf("close %s: %w", tmp.Name(), err)
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return fmt.Errorf("rename %s: %w", tmp.Name(), err)
+	}
+	return nil
 }
 
 // absPath expands a leading "~" in path and makes it absolute.

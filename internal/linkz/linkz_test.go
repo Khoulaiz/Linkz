@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -210,6 +211,44 @@ func TestParseTags(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, f.Bookmarks[0].Tags)
+		})
+	}
+}
+
+func TestParseGUID(t *testing.T) {
+	tests := []struct {
+		name    string
+		guid    string
+		wantErr bool
+	}{
+		{name: "valid", guid: "9m4e2mr0ui3e8a215n4g"},
+		{name: "valid ending in 0", guid: "aaaaaaaaaaaaaaaaaaa0"},
+		{name: "empty", guid: ""},
+		{name: "too short", guid: "9m4e2mr0ui3e8a215n4", wantErr: true},
+		{name: "too long", guid: "9m4e2mr0ui3e8a215n4g0", wantErr: true},
+		{name: "letter beyond v", guid: "9m4e2mr0ui3e8a215nwg", wantErr: true},
+		{name: "upper case", guid: "9M4E2MR0UI3E8A215N4G", wantErr: true},
+		{name: "last character not 0 or g", guid: "aaaaaaaaaaaaaaaaaaaa", wantErr: true},
+		{name: "embedded in other text", guid: "x9m4e2mr0ui3e8a215n4g", wantErr: true},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			data := fmt.Sprintf(`{"bookmarks": [{"guid": %q, "url": "u"}]}`, tc.guid)
+
+			f, err := Parse("f.json", []byte(data))
+
+			// The schema must agree with xid, which Repair uses.
+			_, xidErr := xid.FromString(tc.guid)
+			if tc.wantErr {
+				require.ErrorIs(t, err, ErrSchemaViolation)
+				assert.Contains(t, err.Error(), "/bookmarks/0/guid")
+				assert.Error(t, xidErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.guid, f.Bookmarks[0].GUID)
+			assert.Equal(t, tc.guid == "", xidErr != nil)
 		})
 	}
 }

@@ -21,13 +21,17 @@ func writeSummary(w io.Writer, configFile string, loaded *loadedFile, ui string)
 		configFile = "(none)"
 	}
 	links, folders := countBookmarks(loaded.File.Bookmarks)
+	repaired := ""
+	if loaded.Repaired > 0 {
+		repaired = fmt.Sprintf("  Repaired:     %d bookmarks (ids, tags); file rewritten\n", loaded.Repaired)
+	}
 	_, err := fmt.Fprintf(w, `linkz file loaded
   Config file:  %s
   Linkz file:   %s
   Modified:     %s
   Bookmarks:    %d in %d folders
-  Web UI:       %s
-`, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), links, folders, ui)
+%s  Web UI:       %s
+`, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), links, folders, repaired, ui)
 	if err != nil {
 		return fmt.Errorf("write summary: %w", err)
 	}

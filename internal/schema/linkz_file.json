@@ -6,8 +6,8 @@
       "properties": {
         "guid": {
           "type": "string",
-          "pattern": "[0-9a-v]{20}",
-          "description": "Unique xid (https://github.com/rs/xid)"
+          "pattern": "^([0-9a-v]{19}[0g])?$",
+          "description": "Unique xid (https://github.com/rs/xid): 20 characters 0-9 and a-v, the last one 0 or g. A missing, empty or duplicate id is replaced by a new one when linkz loads the file."
         },
         "title": {"type": "string"},
         "url": {"type": "string"},
