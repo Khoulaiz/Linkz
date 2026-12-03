@@ -19,6 +19,7 @@ import (
 // testUI stands in for the embedded frontend build.
 var testUI = fstest.MapFS{
 	"index.html":                  {Data: []byte("<html>index</html>")},
+	"200.html":                    {Data: []byte("<html>fallback</html>")},
 	"robots.txt":                  {Data: []byte("User-agent: *")},
 	"_app/immutable/entry/app.js": {Data: []byte("console.log(1)")},
 }
@@ -48,6 +49,11 @@ func TestHandler(t *testing.T) {
 		{name: "ui nested file", method: http.MethodGet, path: "/ui/_app/immutable/entry/app.js", wantStatus: http.StatusOK, wantContentType: "text/javascript; charset=utf-8", wantBody: "console.log(1)"},
 		{name: "ui HEAD", method: http.MethodHead, path: "/ui/robots.txt", wantStatus: http.StatusOK},
 		{name: "ui missing file", method: http.MethodGet, path: "/ui/nope.js", wantStatus: http.StatusNotFound},
+		{name: "ui missing nested asset", method: http.MethodGet, path: "/ui/_app/immutable/nope.css", wantStatus: http.StatusNotFound},
+		{name: "ui folder route gets fallback", method: http.MethodGet, path: "/ui/d4ip1o0t1ich8bcfd7v0", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>fallback</html>"},
+		{name: "ui nested route gets fallback", method: http.MethodGet, path: "/ui/root/2", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8", wantBody: "<html>fallback</html>"},
+		{name: "ui route with trailing slash gets fallback", method: http.MethodGet, path: "/ui/abc/", wantStatus: http.StatusOK, wantBody: "<html>fallback</html>"},
+		{name: "ui HEAD route", method: http.MethodHead, path: "/ui/abc", wantStatus: http.StatusOK, wantContentType: "text/html; charset=utf-8"},
 		{name: "ui POST", method: http.MethodPost, path: "/ui/", wantStatus: http.StatusMethodNotAllowed},
 		{name: "ui files not at root", method: http.MethodGet, path: "/robots.txt", wantStatus: http.StatusNotFound},
 		{name: "unknown path", method: http.MethodGet, path: "/nope", wantStatus: http.StatusNotFound},
@@ -177,4 +183,19 @@ func TestServeReturnsListenerError(t *testing.T) {
 	err = Serve(t.Context(), ln, NewHandler(nil, testUI, discardLogger()), discardLogger())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "serve")
+}
+
+func TestServeShutsDownWithUnusedConnection(t *testing.T) {
+	url, cancel, done := startServe(t, NewHandler(nil, testUI, discardLogger()))
+
+	// Browsers open connections ahead of time and may never send a request on them.
+	conn, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
+	require.NoError(t, err)
+	defer conn.Close()
+	time.Sleep(50 * time.Millisecond) // let the server accept it
+
+	start := time.Now()
+	cancel()
+	require.NoError(t, waitDone(t, done))
+	assert.Less(t, time.Since(start), time.Second, "an unused connection must not delay shutdown")
 }

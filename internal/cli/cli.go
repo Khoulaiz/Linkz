@@ -137,7 +137,7 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 			if err != nil {
 				return fmt.Errorf("encode linkz file: %w", err)
 			}
-			if err := writeSummary(stdout, opts.activeConfig, loaded); err != nil {
+			if err := writeSummary(stdout, opts.activeConfig, loaded, uiURL(uint16(opts.port))); err != nil {
 				return err
 			}
 			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, data, logger)

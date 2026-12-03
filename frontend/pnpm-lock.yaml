@@ -8,6 +8,12 @@ importers:
 
   .:
     devDependencies:
+      '@iconify-icons/lucide':
+        specifier: ^2.0.39
+        version: 2.0.39
+      '@iconify/svelte':
+        specifier: ^5.2.4
+        version: 5.2.4(svelte@5.59.2)
       '@skeletonlabs/skeleton':
         specifier: ^5.0.6
         version: 5.0.6(tailwindcss@4.3.5)
@@ -198,6 +204,17 @@ packages:
 
   '@floating-ui/utils@0.2.12':
     resolution: {integrity: sha512-HpCo8tmWzLVad5s2d19EhAz5zqrrQ6s69qd6moPMQvkOuSwDT1YgRfWSVuc4ennqrgv3OHppiOGMQ7oC13yIww==}
+
+  '@iconify-icons/lucide@2.0.39':
+    resolution: {integrity: sha512-LPRrlsZOASZVvXbGF1JA/wGRMUZAa40NOv2oIvSBtpe6hHv6Iyepw3+rz87i6AcWnbFrfgZa25wv1sK1D+4VZA==}
+
+  '@iconify/svelte@5.2.4':
+    resolution: {integrity: sha512-rKIsZikeLb2D30WaOoA/B5ggwm9KelOu0gXizmPHCjcwBNNm6+AGi+16gQ9HNEfm6MvMQqEuGKcp068ZeAsiNw==}
+    peerDependencies:
+      svelte: '>5.0.0'
+
+  '@iconify/types@2.0.0':
+    resolution: {integrity: sha512-+wluvCrRhXrhyOmRDJ3q8mux9JkKy5SJ/v8ol2tu4FVjyYvtEzkc/3pK15ET6RKg4b4w4BmTk1+gsCUhf21Ykg==}
 
   '@internationalized/date@3.12.4':
     resolution: {integrity: sha512-M1dEn4c1U1HsSlaVR8upZtSqvXrTkHDfv18H01uCSJyjVLDxnBR38v/fMxecmlwXKR4i9HeZcmgQAPE6A+aGJQ==}
@@ -1526,6 +1543,17 @@ snapshots:
       '@floating-ui/utils': 0.2.12
 
   '@floating-ui/utils@0.2.12': {}
+
+  '@iconify-icons/lucide@2.0.39':
+    dependencies:
+      '@iconify/types': 2.0.0
+
+  '@iconify/svelte@5.2.4(svelte@5.59.2)':
+    dependencies:
+      '@iconify/types': 2.0.0
+      svelte: 5.59.2
+
+  '@iconify/types@2.0.0': {}
 
   '@internationalized/date@3.12.4':
     dependencies:
