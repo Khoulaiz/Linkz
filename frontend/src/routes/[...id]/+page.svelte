@@ -1,8 +1,8 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
-	import { linkzData } from '#lib/data.svelte.ts';
-	import { countBookmarks, findFolder } from '#lib/linkz.ts';
-	import BookmarkTree from '#lib/components/BookmarkTree.svelte';
+	import { linkzData, search } from '#lib/data.svelte.ts';
+	import { countBookmarks, findFolder, matches } from '#lib/linkz.ts';
+	import FilteredBookmarks from '#lib/components/FilteredBookmarks.svelte';
 	import LinkCard from '#lib/components/LinkCard.svelte';
 	import type { PageProps } from './$types';
 
@@ -31,13 +31,13 @@
 			<p class="text-sm whitespace-pre-line text-surface-700-300">{folder.notes}</p>
 		{/if}
 	</header>
-	{#if folder.url}
+	{#if folder.url && matches(folder, search.patterns)}
 		<!-- A folder can carry its own link too; show it first. -->
 		<div class="mb-6 link-grid">
 			<LinkCard bookmark={{ ...folder, children: undefined }} />
 		</div>
 	{/if}
-	<BookmarkTree bookmarks={folder.children!} path={params.id} />
+	<FilteredBookmarks bookmarks={folder.children!} path={params.id} inFolder />
 {:else}
 	<div class="card preset-tonal-warning p-4" role="alert">
 		<p class="font-semibold">Folder not found</p>

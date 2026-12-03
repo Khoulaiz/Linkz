@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { linkzData } from '#lib/data.svelte.ts';
-	import BookmarkTree from '#lib/components/BookmarkTree.svelte';
+	import FilteredBookmarks from '#lib/components/FilteredBookmarks.svelte';
 </script>
 
 <svelte:head>
@@ -8,8 +8,4 @@
 </svelte:head>
 
 <!-- The layout renders this page only once the file is loaded. -->
-{#if linkzData.file?.bookmarks.length}
-	<BookmarkTree bookmarks={linkzData.file.bookmarks} />
-{:else}
-	<p class="py-12 text-center text-surface-600-400">This linkz file has no bookmarks yet.</p>
-{/if}
+<FilteredBookmarks bookmarks={linkzData.file?.bookmarks ?? []} />

@@ -2,11 +2,15 @@ import { describe, expect, it } from 'vitest';
 import {
 	bookmarkKey,
 	countBookmarks,
+	filterBookmarks,
 	findFolder,
 	folderTree,
+	highlight,
 	hostname,
 	isFolder,
 	loadLinkz,
+	matches,
+	parseQuery,
 	type Bookmark
 } from './linkz.ts';
 
@@ -135,5 +139,94 @@ describe('findFolder', () => {
 		for (const id of ids(folderTree(bookmarks))) {
 			expect(findFolder(bookmarks, id), id).toBeDefined();
 		}
+	});
+});
+
+describe('parseQuery', () => {
+	const found = (input: string, text: string) =>
+		matches({ title: text }, parseQuery(input));
+
+	it.each<[string, string, boolean]>([
+		['git', 'GitHub', true],
+		['GIT', 'github', true],
+		['GitHub', 'GitHub docs', true],
+		['GitHub', 'github docs', false],
+		['gitHub', 'GITHUB', false],
+		['a.b', 'axb', false],
+		['a.b', 'see a.b', true],
+		['(x)', 'call (x)', true],
+		['ä', 'ÄRGER', true]
+	])('%s in %s: %s', (input, text, want) => {
+		expect(found(input, text)).toBe(want);
+	});
+
+	it('ignores extra whitespace', () => {
+		expect(parseQuery('  foo   bar ')).toHaveLength(2);
+		expect(parseQuery('   ')).toEqual([]);
+	});
+});
+
+describe('matches', () => {
+	const b: Bookmark = { url: 'https://svelte.dev/docs', title: 'Svelte', notes: 'Runes guide' };
+
+	it.each<[string, boolean]>([
+		['', true],
+		['svelte', true],
+		['dev/do', true],
+		['rune', true],
+		['svelte rune', true],
+		['svelte react', false],
+		['tags', false]
+	])('%s: %s', (input, want) => {
+		expect(matches(b, parseQuery(input))).toBe(want);
+	});
+});
+
+describe('filterBookmarks', () => {
+	const tree: Bookmark[] = [
+		{ title: 'Svelte', url: 'https://svelte.dev' },
+		{
+			title: 'Tools',
+			children: [
+				{ title: 'Vite', url: 'https://vite.dev' },
+				{ title: 'CSS', children: [{ title: 'Tailwind', url: 'https://tailwindcss.com' }] }
+			]
+		}
+	];
+	const titles = (bs: Bookmark[]): string[] =>
+		bs.flatMap((b) => [b.title!, ...titles(b.children ?? [])]);
+
+	it.each<[string, string[]]>([
+		['', ['Svelte', 'Tools', 'Vite', 'CSS', 'Tailwind']],
+		['.dev', ['Svelte', 'Tools', 'Vite']],
+		['tail', ['Tools', 'CSS', 'Tailwind']],
+		['tools', ['Tools', 'Vite', 'CSS', 'Tailwind']],
+		['vite dev', ['Tools', 'Vite']],
+		['nothing', []]
+	])('%s', (input, want) => {
+		expect(titles(filterBookmarks(tree, parseQuery(input)))).toEqual(want);
+	});
+
+	it('leaves the input alone', () => {
+		filterBookmarks(tree, parseQuery('tail'));
+		expect(tree[1].children).toHaveLength(2);
+	});
+});
+
+describe('highlight', () => {
+	const marked = (text: string, input: string) =>
+		highlight(text, parseQuery(input))
+			.map((p) => (p.match ? `[${p.text}]` : p.text))
+			.join('');
+
+	it.each<[string, string, string]>([
+		['Svelte', '', 'Svelte'],
+		['Svelte docs', 'sv', '[Sv]elte docs'],
+		['abcd', 'abc bcd', '[abcd]'],
+		['ab ab', 'b', 'a[b] a[b]'],
+		['a and b', 'a b', '[a] [a]nd [b]'],
+		['', 'x', '']
+	])('%s with %s', (text, input, want) => {
+		expect(marked(text, input)).toBe(want);
 	});
 });
