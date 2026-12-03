@@ -31,7 +31,7 @@
 			<p class="text-sm whitespace-pre-line text-surface-700-300">{folder.notes}</p>
 		{/if}
 	</header>
-	{#if folder.url && matches(folder, search.patterns)}
+	{#if folder.url && matches(folder, search.terms)}
 		<!-- A folder can carry its own link too; show it first. -->
 		<div class="mb-6 link-grid">
 			<LinkCard bookmark={{ ...folder, children: undefined }} />

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	addTag,
 	bookmarkKey,
 	countBookmarks,
 	filterBookmarks,
@@ -7,6 +8,7 @@ import {
 	folderTree,
 	highlight,
 	hostname,
+	links,
 	isFolder,
 	loadLinkz,
 	matches,
@@ -143,8 +145,7 @@ describe('findFolder', () => {
 });
 
 describe('parseQuery', () => {
-	const found = (input: string, text: string) =>
-		matches({ title: text }, parseQuery(input));
+	const found = (input: string, text: string) => matches({ title: text }, parseQuery(input));
 
 	it.each<[string, string, boolean]>([
 		['git', 'GitHub', true],
@@ -160,14 +161,27 @@ describe('parseQuery', () => {
 		expect(found(input, text)).toBe(want);
 	});
 
-	it('ignores extra whitespace', () => {
+	it('ignores extra whitespace and a lone #', () => {
 		expect(parseQuery('  foo   bar ')).toHaveLength(2);
 		expect(parseQuery('   ')).toEqual([]);
+		expect(parseQuery('# foo')).toHaveLength(1);
+	});
+
+	it('marks #words as tag terms', () => {
+		expect(parseQuery('foo #bar').map((t) => [t.re.source, t.tag])).toEqual([
+			['foo', false],
+			['bar', true]
+		]);
 	});
 });
 
 describe('matches', () => {
-	const b: Bookmark = { url: 'https://svelte.dev/docs', title: 'Svelte', notes: 'Runes guide' };
+	const b: Bookmark = {
+		url: 'https://svelte.dev/docs',
+		title: 'Svelte',
+		notes: 'Runes guide',
+		tags: ['frontend', 'JS']
+	};
 
 	it.each<[string, boolean]>([
 		['', true],
@@ -176,7 +190,15 @@ describe('matches', () => {
 		['rune', true],
 		['svelte rune', true],
 		['svelte react', false],
-		['tags', false]
+		['tags', false],
+		['front', false],
+		['#front', true],
+		['#js', true],
+		['#svelte', false],
+		['svelte #end', true],
+		['svelte #end #css', false],
+		['#JS Svelte', true],
+		['#Js', false]
 	])('%s: %s', (input, want) => {
 		expect(matches(b, parseQuery(input))).toBe(want);
 	});
@@ -225,8 +247,42 @@ describe('highlight', () => {
 		['abcd', 'abc bcd', '[abcd]'],
 		['ab ab', 'b', 'a[b] a[b]'],
 		['a and b', 'a b', '[a] [a]nd [b]'],
-		['', 'x', '']
+		['', 'x', ''],
+		['frontend', '#end', 'frontend']
 	])('%s with %s', (text, input, want) => {
 		expect(marked(text, input)).toBe(want);
+	});
+
+	it('applies only tag terms to tags', () => {
+		const parts = highlight('frontend', parseQuery('front #end'), true);
+		expect(parts.map((p) => (p.match ? `[${p.text}]` : p.text)).join('')).toBe('front[end]');
+	});
+});
+
+describe('links', () => {
+	it('returns every bookmark with a URL, folders with a URL included', () => {
+		const tree: Bookmark[] = [
+			{ title: 'a', url: 'https://a' },
+			{ title: 'f', url: 'https://f', children: [{ title: 'b', url: 'https://b' }] },
+			{ title: 'g', children: [{ title: 'no url' }, { title: 'c', url: 'https://c' }] }
+		];
+		expect(links(tree).map((b) => b.title)).toEqual(['a', 'f', 'b', 'c']);
+		expect(links([])).toEqual([]);
+	});
+});
+
+describe('addTag', () => {
+	it.each<[string, string, string]>([
+		['', 'css', '#css'],
+		['grid', 'css', 'grid #css'],
+		['  grid  ', 'css', 'grid #css'],
+		['grid #css', 'css', 'grid #css'],
+		['grid #CSS', 'css', 'grid #CSS'],
+		['grid', 'GitHub', 'grid #github'],
+		['', 'GitHub', '#github'],
+		['', 'VW', '#VW'],
+		['Grid', 'GitHub', 'Grid #GitHub']
+	])('%s + %s', (text, tag, want) => {
+		expect(addTag(text, tag)).toBe(want);
 	});
 });
