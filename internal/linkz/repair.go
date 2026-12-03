@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -82,6 +83,9 @@ var (
 	ErrInvalidTag = errors.New("invalid tag")
 	// ErrDuplicateTag is returned when a bookmark already has the tag.
 	ErrDuplicateTag = errors.New("bookmark already has this tag")
+	// ErrInvalidURL is returned for a URL that is not absolute, or missing
+	// on a bookmark that is not a folder.
+	ErrInvalidURL = errors.New("invalid URL")
 )
 
 // Find returns the bookmark with guid at any depth, or nil.
@@ -120,12 +124,25 @@ func (b *Bookmark) AddTag(tag string, now time.Time) error {
 	return nil
 }
 
-// Edit sets b's title and notes, without surrounding white space, and sets
-// UpdatedAt to now if that changes them.
-func (b *Bookmark) Edit(title, notes string, now time.Time) {
+// Edit sets b's title, notes and, unless link is nil, its URL, all without
+// surrounding white space. It sets UpdatedAt to now if that changes b. A
+// URL must be absolute, like "https://example.com"; only a folder may have
+// none. Edit returns ErrInvalidURL and leaves b alone otherwise.
+func (b *Bookmark) Edit(title, notes string, link *string, now time.Time) error {
 	title, notes = strings.TrimSpace(title), strings.TrimSpace(notes)
-	if b.Title == title && b.Notes == notes {
-		return
+	u := b.URL
+	if link != nil {
+		u = strings.TrimSpace(*link)
+		if u == "" && !b.IsFolder() {
+			return fmt.Errorf("%w: a bookmark needs a URL", ErrInvalidURL)
+		}
+		if parsed, err := url.Parse(u); u != "" && (err != nil || !parsed.IsAbs()) {
+			return fmt.Errorf("%w: %q is not an absolute URL", ErrInvalidURL, u)
+		}
 	}
-	b.Title, b.Notes, b.UpdatedAt = title, notes, now
+	if b.Title == title && b.Notes == notes && b.URL == u {
+		return nil
+	}
+	b.Title, b.Notes, b.URL, b.UpdatedAt = title, notes, u, now
+	return nil
 }

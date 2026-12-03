@@ -1,45 +1,45 @@
 <script lang="ts">
 	import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
-	import { linkzData } from '#lib/data.svelte.ts';
-	import { editBookmark, findFolder, type FolderNode } from '#lib/linkz.ts';
+	import { editing, linkzData } from '#lib/data.svelte.ts';
+	import { editBookmark, isFolder } from '#lib/linkz.ts';
 
-	let {
-		folder,
-		returnFocus,
-		onclose
-	}: {
-		/** folder is the folder being edited; the dialog is open while it is set. */
-		folder: FolderNode | undefined;
-		/** returnFocus gets the focus back when the dialog closes. */
-		returnFocus?: HTMLElement;
-		onclose: () => void;
-	} = $props();
+	// The one dialog for editing a folder (title, notes) or a bookmark (also
+	// its URL); open while editing.bookmark is set.
+	const bookmark = $derived(editing.bookmark);
+	const folder = $derived(bookmark ? isFolder(bookmark) : false);
 
 	let title = $state('');
+	let url = $state('');
 	let notes = $state('');
 	let saving = $state(false);
 	let error = $state('');
 	let titleInput = $state<HTMLInputElement>();
 
-	// Start from the folder's current text each time the dialog opens.
+	// Start from the bookmark's current text each time the dialog opens.
 	$effect.pre(() => {
-		if (!folder) return;
-		// The bookmark itself: the tree shows a placeholder for a missing title.
-		const b = findFolder(linkzData.file?.bookmarks ?? [], folder.id);
-		title = b?.title ?? '';
-		notes = b?.notes ?? '';
+		if (!bookmark) return;
+		title = bookmark.title ?? '';
+		url = bookmark.url ?? '';
+		notes = bookmark.notes ?? '';
 		error = '';
 		saving = false;
 	});
 
+	function close() {
+		editing.bookmark = undefined;
+	}
+
 	async function save(e: SubmitEvent) {
 		e.preventDefault();
-		if (!folder || saving) return;
+		if (!bookmark?.guid || saving) return;
 		saving = true;
 		error = '';
 		try {
-			linkzData.file = await editBookmark(folder.id, title, notes);
-			onclose();
+			linkzData.file = await editBookmark(
+				bookmark.guid,
+				folder ? { title, notes } : { title, notes, url }
+			);
+			close();
 		} catch (err) {
 			error = `Could not save: ${err instanceof Error ? err.message : String(err)}`;
 		} finally {
@@ -49,19 +49,19 @@
 </script>
 
 <Dialog
-	open={folder !== undefined}
+	open={bookmark !== undefined}
 	onOpenChange={(e) => {
-		if (!e.open) onclose();
+		if (!e.open) close();
 	}}
 	initialFocusEl={() => titleInput ?? null}
-	finalFocusEl={() => returnFocus ?? null}
+	finalFocusEl={() => editing.returnFocus ?? null}
 >
 	<Portal>
 		<Dialog.Backdrop class="fixed inset-0 z-50 bg-surface-950/50" />
 		<Dialog.Positioner class="fixed inset-0 z-50 flex items-center justify-center p-4">
 			<Dialog.Content class="w-full max-w-lg card bg-surface-100-900 p-6 shadow-xl">
 				<form class="space-y-4" onsubmit={save}>
-					<Dialog.Title class="h4">Edit folder</Dialog.Title>
+					<Dialog.Title class="h4">{folder ? 'Edit folder' : 'Edit bookmark'}</Dialog.Title>
 					<label class="label">
 						<span class="label-text">Title</span>
 						<input
@@ -70,17 +70,32 @@
 							bind:value={title}
 							bind:this={titleInput}
 							onfocus={(e) => e.currentTarget.select()}
-							placeholder="Untitled folder"
+							placeholder={folder ? 'Untitled folder' : 'Shows the host name if empty'}
 							autocomplete="off"
 						/>
 					</label>
+					{#if !folder}
+						<label class="label">
+							<span class="label-text">URL</span>
+							<input
+								class="input"
+								type="url"
+								bind:value={url}
+								required
+								placeholder="https://example.com"
+								autocomplete="off"
+								spellcheck="false"
+							/>
+						</label>
+					{/if}
 					<label class="label">
 						<span class="label-text">Notes</span>
 						<textarea
 							class="textarea"
 							rows="4"
 							bind:value={notes}
-							placeholder="What is in this folder?"></textarea>
+							placeholder={folder ? 'What is in this folder?' : 'What is this link about?'}
+						></textarea>
 					</label>
 					{#if error}
 						<p class="card preset-tonal-error p-2 text-sm" role="alert">{error}</p>

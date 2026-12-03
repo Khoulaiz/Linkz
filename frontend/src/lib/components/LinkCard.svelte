@@ -1,8 +1,9 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
 	import plusIcon from '@iconify-icons/lucide/plus';
+	import pencilIcon from '@iconify-icons/lucide/pencil';
 	import { tick } from 'svelte';
-	import { drag, linkzData, search } from '#lib/data.svelte.ts';
+	import { drag, editing as editDialog, linkzData, search } from '#lib/data.svelte.ts';
 	import { hostname, normalizeTag, saveTag, type Bookmark } from '#lib/linkz.ts';
 	import Highlight from './Highlight.svelte';
 
@@ -95,15 +96,28 @@
 		class="flex flex-col gap-0.5 after:absolute after:inset-0 after:rounded-container"
 		title={url}
 	>
-		<span class="leading-snug font-semibold break-words">
+		<!-- pe-6 keeps the title clear of the edit button. -->
+		<span class="leading-snug font-semibold break-words {linkzData.write ? 'pe-6' : ''}">
 			<Highlight text={bookmark.title || host} />
 		</span>
 		<span class="text-xs break-all text-surface-600-400 {search.terms.length ? '' : 'truncate'}">
 			<Highlight text={shownUrl} />
 		</span>
 	</a>
+	{#if bookmark.guid && linkzData.write}
+		<!-- z-10: above the link that covers the whole card. -->
+		<button
+			type="button"
+			class="absolute top-3 right-3 z-10 btn-icon size-6 rounded-base text-surface-600-400 hover:preset-tonal"
+			title="Edit {bookmark.title || host}"
+			aria-label="Edit {bookmark.title || host}"
+			onclick={(e) => editDialog.open(bookmark, e.currentTarget)}
+		>
+			<Icon icon={pencilIcon} class="size-3.5" aria-hidden="true" />
+		</button>
+	{/if}
 	{#if bookmark.notes}
-		<p class="text-sm whitespace-pre-line text-surface-700-300">
+		<p class="text-sm whitespace-pre-line text-surface-700 dark:text-surface-200">
 			<Highlight text={bookmark.notes} />
 		</p>
 	{/if}

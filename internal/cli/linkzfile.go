@@ -164,16 +164,16 @@ func (s *store) Move(guid, folder string) ([]byte, error) {
 	return s.JSON(), nil
 }
 
-// Edit sets the title and notes of the bookmark with guid, rewrites the
-// linkz file and returns it as JSON. See change for when nothing changes.
-func (s *store) Edit(guid, title, notes string) ([]byte, error) {
+// Edit sets the title, notes and, unless url is nil, the URL of the
+// bookmark with guid, rewrites the linkz file and returns it as JSON. See
+// change for when nothing changes.
+func (s *store) Edit(guid, title, notes string, url *string) ([]byte, error) {
 	err := s.change(func(f *linkz.File) error {
 		b := f.Find(guid)
 		if b == nil {
 			return fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, guid)
 		}
-		b.Edit(title, notes, s.now().UTC().Truncate(time.Millisecond))
-		return nil
+		return b.Edit(title, notes, url, s.now().UTC().Truncate(time.Millisecond))
 	})
 	if err != nil {
 		return nil, err

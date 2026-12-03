@@ -65,15 +65,18 @@ func (f *fakeBookmarks) Move(guid, folder string) ([]byte, error) {
 	return []byte(`{"moved":true}`), nil
 }
 
-func (f *fakeBookmarks) Edit(guid, title, notes string) ([]byte, error) {
+func (f *fakeBookmarks) Edit(guid, title, notes string, url *string) ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 	if guid != "b1" {
 		return nil, linkz.ErrBookmarkNotFound
 	}
-	b, err := json.Marshal(map[string]string{"title": title, "notes": notes})
-	return b, err
+	b := linkz.Bookmark{URL: "https://old.example"}
+	if err := b.Edit(title, notes, url, time.Now()); err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]string{"title": b.Title, "notes": b.Notes, "url": b.URL})
 }
 
 func discardLogger() *slog.Logger {
@@ -349,8 +352,10 @@ func TestEditEndpoint(t *testing.T) {
 		wantStatus  int
 		wantBody    string
 	}{
-		{name: "edited", path: "/bookmarks/b1/edit", body: `{"title":"T","notes":"N"}`, wantStatus: http.StatusOK, wantBody: `{"title":"T","notes":"N"}`},
-		{name: "missing fields are empty", path: "/bookmarks/b1/edit", body: `{}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":""}`},
+		{name: "edited", path: "/bookmarks/b1/edit", body: `{"title":"T","notes":"N"}`, wantStatus: http.StatusOK, wantBody: `{"title":"T","notes":"N","url":"https://old.example"}`},
+		{name: "missing fields are empty", path: "/bookmarks/b1/edit", body: `{}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":"","url":"https://old.example"}`},
+		{name: "url edited", path: "/bookmarks/b1/edit", body: `{"url":"https://new.example"}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":"","url":"https://new.example"}`},
+		{name: "invalid url", path: "/bookmarks/b1/edit", body: `{"url":"new.example"}`, wantStatus: http.StatusBadRequest},
 		{name: "unknown bookmark", path: "/bookmarks/x/edit", body: `{"title":"T"}`, wantStatus: http.StatusNotFound},
 		{name: "not JSON", path: "/bookmarks/b1/edit", body: `x`, wantStatus: http.StatusBadRequest},
 		{name: "form post from another site", path: "/bookmarks/b1/edit", contentType: "text/plain", body: `{"title":"T"}`, wantStatus: http.StatusUnsupportedMediaType},

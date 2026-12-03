@@ -5,6 +5,7 @@ import {
 	loadLinkz,
 	moveBookmark,
 	parseQuery,
+	type Bookmark,
 	type LinkzFile
 } from './linkz.ts';
 
@@ -60,6 +61,21 @@ class Drag {
 
 /** drag tells drop targets that a card is being dragged. */
 export const drag = new Drag();
+
+class Editing {
+	/** bookmark is the bookmark or folder in the edit dialog; the dialog is open while it is set. */
+	bookmark = $state<Bookmark>();
+	/** returnFocus gets the focus back when the dialog closes. */
+	returnFocus = $state<HTMLElement>();
+
+	open(bookmark: Bookmark, returnFocus: HTMLElement): void {
+		this.returnFocus = returnFocus;
+		this.bookmark = bookmark;
+	}
+}
+
+/** editing tells the edit dialog (see EditDialog) what to edit. */
+export const editing = new Editing();
 
 /** moveTo moves the bookmark with guid into folder ("" for the top level). */
 export async function moveTo(guid: string, folder: string): Promise<void> {
