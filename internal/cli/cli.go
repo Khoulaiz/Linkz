@@ -47,6 +47,9 @@ type options struct {
 	// password, if set, protects all endpoints with HTTP Digest auth. It is
 	// only settable from the config file, so it never shows up in ps.
 	password string
+	// writePassword, if set, protects the endpoints that change bookmarks.
+	// Like password, it is only settable from the config file.
+	writePassword string
 	// linkzFile is only settable from the config file.
 	linkzFile string
 	// activeConfig is the absolute path of the config file that was read,
@@ -142,7 +145,7 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 			if err := writeSummary(stdout, opts.activeConfig, loaded, uiURL(uint16(opts.port))); err != nil {
 				return err
 			}
-			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, bookmarks, logger)
+			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, opts.writePassword, bookmarks, logger)
 		},
 	}
 }
@@ -151,8 +154,9 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 // served under /data and changed through the API (see server.NewHandler). Unless bindExtern is
 // set, the server listens on localhost only and rejects requests for other
 // host names; with bindExtern it listens on all interfaces. A non-empty
-// password requires HTTP Digest auth for every request.
-func serve(ctx context.Context, port uint16, bindExtern bool, password string, bookmarks server.Bookmarks, logger *slog.Logger) error {
+// password requires HTTP Digest auth for every request, a non-empty
+// writePassword for every change (see server.DigestAuth).
+func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, bookmarks server.Bookmarks, logger *slog.Logger) error {
 	host := "localhost"
 	if bindExtern {
 		host = ""
@@ -168,8 +172,8 @@ func serve(ctx context.Context, port uint16, bindExtern bool, password string, b
 		return fmt.Errorf("load frontend: %w", err)
 	}
 	handler := server.NewHandler(bookmarks, ui, logger)
-	if password != "" {
-		handler = server.DigestAuth(password, logger)(handler)
+	if password != "" || writePassword != "" {
+		handler = server.DigestAuth(password, writePassword, logger)(handler)
 	}
 	if !bindExtern {
 		handler = server.LocalhostOnly(logger)(handler)
@@ -191,6 +195,9 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 				return nil
 			case "password":
 				opts.password = value
+				return nil
+			case "write_password":
+				opts.writePassword = value
 				return nil
 			case "example", "schema":
 				return fmt.Errorf("%w: %q", ErrUnsupportedConfigOption, name)

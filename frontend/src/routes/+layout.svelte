@@ -46,7 +46,18 @@
 					</span>
 				{/if}
 			</AppBar.Headline>
-			<AppBar.Trail>
+			<AppBar.Trail class="flex items-center gap-2">
+				{#if linkzData.write === false}
+					<!-- Outside the app: the server asks for the write password and comes back. -->
+					<a
+						href="/login?next={encodeURIComponent(page.url.pathname)}"
+						rel="external"
+						class="btn preset-tonal-primary btn-sm"
+						title="Sign in with the write password to change bookmarks"
+					>
+						Sign in to edit
+					</a>
+				{/if}
 				{#if mounted}
 					<AppearanceControls />
 				{/if}

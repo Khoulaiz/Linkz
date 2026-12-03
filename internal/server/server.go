@@ -33,6 +33,10 @@ const UIPath = "/ui"
 // their own, such as the client-side route /ui/<folder id>.
 const UIFallback = "200.html"
 
+// LoginPath asks the browser for the write password (see DigestAuth) and
+// then redirects to the UI.
+const LoginPath = "/login"
+
 // maxBodySize limits request bodies; a tag is a few bytes.
 const maxBodySize = 4 << 10
 
@@ -69,6 +73,22 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler
 		if _, err := w.Write(bookmarks.JSON()); err != nil {
 			logger.Error("write data response", "err", err)
 		}
+	})
+
+	// GET /access responds with what the user may do: {"write": bool}.
+	mux.HandleFunc("GET /access", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, map[string]bool{"write": CanWrite(r.Context())}, logger)
+	})
+
+	// GET /login redirects to the UI page in the query parameter next, or to
+	// the UI start page. DigestAuth only lets the write user through.
+	mux.HandleFunc("GET "+LoginPath, func(w http.ResponseWriter, r *http.Request) {
+		next := r.URL.Query().Get("next")
+		// Only UI pages, so the redirect cannot lead to another site.
+		if !strings.HasPrefix(next, UIPath+"/") {
+			next = UIPath + "/"
+		}
+		http.Redirect(w, r, next, http.StatusSeeOther)
 	})
 
 	// POST /bookmarks/{guid}/tags adds the tag in the body {"tag": "..."} to

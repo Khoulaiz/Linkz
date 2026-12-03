@@ -11,6 +11,7 @@ import {
 	hostname,
 	links,
 	isFolder,
+	loadAccess,
 	loadLinkz,
 	matches,
 	moveBookmark,
@@ -73,6 +74,23 @@ describe('loadLinkz', () => {
 		const fetchFn = async () => new Response('{}', { status: 401, statusText: 'Unauthorized' });
 
 		await expect(loadLinkz(fetchFn as typeof fetch)).rejects.toThrow('401 Unauthorized');
+	});
+});
+
+describe('loadAccess', () => {
+	it('returns whether the user may write', async () => {
+		const fetchFn = async (input: RequestInfo | URL) => {
+			expect(input).toBe('/access');
+			return new Response('{"write":false}');
+		};
+
+		await expect(loadAccess(fetchFn as typeof fetch)).resolves.toBe(false);
+	});
+
+	it('fails on HTTP errors', async () => {
+		const fetchFn = async () => new Response('{}', { status: 401, statusText: 'Unauthorized' });
+
+		await expect(loadAccess(fetchFn as typeof fetch)).rejects.toThrow('401 Unauthorized');
 	});
 });
 

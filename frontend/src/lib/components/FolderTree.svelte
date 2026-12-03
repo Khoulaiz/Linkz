@@ -5,7 +5,7 @@
 	import { resolve } from '$app/paths';
 	import Icon from '@iconify/svelte';
 	import pencilIcon from '@iconify-icons/lucide/pencil';
-	import { drag, moveTo } from '#lib/data.svelte.ts';
+	import { drag, linkzData, moveTo } from '#lib/data.svelte.ts';
 	import FolderEditDialog from './FolderEditDialog.svelte';
 	import type { FolderNode } from '#lib/linkz.ts';
 
@@ -125,21 +125,23 @@
 		<span class="flex items-center gap-2">
 			<span class="truncate font-semibold">{node.title}</span>
 			<!-- Stop the events, or the tree would open the folder or handle the keys. -->
-			<button
-				type="button"
-				class="ml-auto btn-icon size-6 shrink-0 rounded-base text-surface-600-400 hover:preset-tonal"
-				title="Edit {node.title}"
-				aria-label="Edit {node.title}"
-				onclick={(e) => {
-					e.stopPropagation();
-					editButton = e.currentTarget;
-					editing = node;
-				}}
-				onkeydown={(e) => e.stopPropagation()}
-			>
-				<Icon icon={pencilIcon} class="size-3.5" aria-hidden="true" />
-			</button>
-			<span class="badge preset-tonal-surface text-xs" title="{node.count} bookmarks">
+			{#if linkzData.write}
+				<button
+					type="button"
+					class="btn-icon size-6 shrink-0 rounded-base text-surface-600-400 hover:preset-tonal"
+					title="Edit {node.title}"
+					aria-label="Edit {node.title}"
+					onclick={(e) => {
+						e.stopPropagation();
+						editButton = e.currentTarget;
+						editing = node;
+					}}
+					onkeydown={(e) => e.stopPropagation()}
+				>
+					<Icon icon={pencilIcon} class="size-3.5" aria-hidden="true" />
+				</button>
+			{/if}
+			<span class="ml-auto badge preset-tonal-surface text-xs" title="{node.count} bookmarks">
 				{node.count}
 			</span>
 		</span>

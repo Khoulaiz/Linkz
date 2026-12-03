@@ -2,7 +2,7 @@
 	import Icon from '@iconify/svelte';
 	import plusIcon from '@iconify-icons/lucide/plus';
 	import { tick } from 'svelte';
-	import { drag, search } from '#lib/data.svelte.ts';
+	import { drag, linkzData, search } from '#lib/data.svelte.ts';
 	import { hostname, normalizeTag, saveTag, type Bookmark } from '#lib/linkz.ts';
 	import Highlight from './Highlight.svelte';
 
@@ -84,7 +84,7 @@
 	drag.guid === bookmark.guid
 		? 'scale-95 opacity-40'
 		: ''}"
-	draggable={bookmark.guid ? 'true' : undefined}
+	draggable={bookmark.guid && linkzData.write ? 'true' : undefined}
 	{ondragstart}
 	ondragend={() => (drag.guid = undefined)}
 >
@@ -122,7 +122,7 @@
 					</button>
 				</li>
 			{/each}
-			{#if bookmark.guid}
+			{#if bookmark.guid && linkzData.write}
 				<li class="flex items-center">
 					{#if editing}
 						<input

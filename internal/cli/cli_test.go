@@ -798,12 +798,16 @@ func TestParsePassword(t *testing.T) {
 		files map[string]string
 		args  []string
 		want  string
+		// wantWrite is the expected write password.
+		wantWrite string
 		// wantErr, if set, must be contained in the parse error.
 		wantErr string
 	}{
 		{name: "default", want: ""},
 		{name: "config", files: map[string]string{defaultConfigFile: "password = \"fromconfig\"\n"}, want: "fromconfig"},
+		{name: "write password", files: map[string]string{defaultConfigFile: "write_password = \"w\"\n"}, wantWrite: "w"},
 		{name: "no command-line flag", args: []string{"-password", "fromflag"}, wantErr: "password"},
+		{name: "no write command-line flag", args: []string{"-write_password", "fromflag"}, wantErr: "write_password"},
 	}
 
 	for _, tc := range tests {
@@ -817,6 +821,7 @@ func TestParsePassword(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, opts.password)
+			assert.Equal(t, tc.wantWrite, opts.writePassword)
 		})
 	}
 }
@@ -833,6 +838,11 @@ func TestRunPassword(t *testing.T) {
 			name:     "password requires auth",
 			files:    map[string]string{defaultConfigFile: "password = \"s3cret\"\n"},
 			wantAnon: http.StatusUnauthorized,
+		},
+		{
+			name:     "write password alone keeps reading open",
+			files:    map[string]string{defaultConfigFile: "write_password = \"s3cret\"\n"},
+			wantAnon: http.StatusOK,
 		},
 	}
 
