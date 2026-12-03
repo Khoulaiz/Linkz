@@ -120,8 +120,15 @@ func Parse(name string, data []byte) (*File, error) {
 		return nil, &ValidationError{Name: name, Problems: problems(data, verr)}
 	}
 
+	// Read as leniently as encoding/json (v1) did, which the schema check
+	// above still uses: repeated names (the last wins), names in any case and
+	// invalid UTF-8 are accepted.
 	var f File
-	if err := jsonv2.Unmarshal(data, &f); err != nil {
+	err = jsonv2.Unmarshal(data, &f,
+		jsontext.AllowDuplicateNames(true),
+		jsonv2.MatchCaseInsensitiveNames(true),
+		jsontext.AllowInvalidUTF8(true))
+	if err != nil {
 		return nil, fmt.Errorf("decode %s: %w", name, err)
 	}
 	return &f, nil

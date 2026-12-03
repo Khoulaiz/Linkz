@@ -27,6 +27,11 @@ func TestRepair(t *testing.T) {
 		{name: "id with wrong length", bookmark: Bookmark{GUID: valid + "0"}, wantFixed: true},
 		{name: "spaces in tags", bookmark: Bookmark{GUID: valid, Tags: []string{"a b", " c\td ", "e"}},
 			wantFixed: true, wantGUID: valid, wantTags: []string{"a_b", "_c_d_", "e"}},
+		{name: "tags equal after the fix", bookmark: Bookmark{GUID: valid, Tags: []string{"a b", "x", "a_b"}},
+			wantFixed: true, wantGUID: valid, wantTags: []string{"a_b", "x"}},
+		{name: "repeated tag", bookmark: Bookmark{GUID: valid, Tags: []string{"x", "y", "x"}},
+			wantFixed: true, wantGUID: valid, wantTags: []string{"x", "y"}},
+		{name: "empty tag list", bookmark: Bookmark{GUID: valid, Tags: []string{}}, wantGUID: valid, wantTags: []string{}},
 	}
 
 	for _, tc := range tests {

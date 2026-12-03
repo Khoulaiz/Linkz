@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"strconv"
 
 	"linkz/internal/linkz"
@@ -15,27 +16,56 @@ const summaryTimeLayout = "2006-01-02 15:04:05 MST"
 
 // writeSummary prints where the served data comes from, how many bookmarks
 // it holds and where the web UI will be. configFile is empty when no config
-// file was read.
+// file was read. The web UI link stands apart at the end, highlighted when w
+// is a terminal.
 func writeSummary(w io.Writer, configFile string, loaded *loadedFile, ui string) error {
 	if configFile == "" {
 		configFile = "(none)"
 	}
 	links, folders := countBookmarks(loaded.File.Bookmarks)
 	repaired := ""
-	if loaded.Repaired > 0 {
-		repaired = fmt.Sprintf("  Repaired:     %d bookmarks (ids, tags); file rewritten\n", loaded.Repaired)
+	if n := loaded.Repaired; n > 0 {
+		result := "file rewritten"
+		if loaded.RewriteErr != nil {
+			result = "file NOT rewritten, new ids last until restart"
+		}
+		repaired = fmt.Sprintf("  Repaired:     %s (ids, tags); %s\n", plural(n, "bookmark"), result)
+	}
+	if isTerminal(w) {
+		ui = "\x1b[1;4;36m" + ui + "\x1b[0m" // bold, underlined, cyan
 	}
 	_, err := fmt.Fprintf(w, `linkz file loaded
   Config file:  %s
   Linkz file:   %s
   Modified:     %s
-  Bookmarks:    %d in %d folders
-%s  Web UI:       %s
-`, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), links, folders, repaired, ui)
+  Bookmarks:    %d in %s
+%s
+  ➜  Web UI:  %s
+
+`, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), links, plural(folders, "folder"), repaired, ui)
 	if err != nil {
 		return fmt.Errorf("write summary: %w", err)
 	}
 	return nil
+}
+
+// plural returns n with noun, adding an "s" unless n is 1.
+func plural(n int, noun string) string {
+	if n == 1 {
+		return "1 " + noun
+	}
+	return fmt.Sprintf("%d %ss", n, noun)
+}
+
+// isTerminal reports whether w is a terminal that may show colors; NO_COLOR
+// (https://no-color.org) turns them off.
+func isTerminal(w io.Writer) bool {
+	f, ok := w.(*os.File)
+	if !ok || os.Getenv("NO_COLOR") != "" {
+		return false
+	}
+	info, err := f.Stat()
+	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
 // uiURL returns the address of the web UI on the local machine. It uses

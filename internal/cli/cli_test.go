@@ -373,7 +373,9 @@ func TestRunServesData(t *testing.T) {
   Linkz file:   %s
   Modified:     %s
   Bookmarks:    1 in 0 folders
-  Web UI:       http://localhost:%d/ui/
+
+  ➜  Web UI:  http://localhost:%d/ui/
+
 `, wantConfig, linkzPath, info.ModTime().Format(summaryTimeLayout), port), stdout.String())
 			assert.Contains(t, stderr.String(), "server listening")
 			assert.Contains(t, stderr.String(), "server stopped")
@@ -940,5 +942,71 @@ func TestSummaryShowsRepairs(t *testing.T) {
 	var out bytes.Buffer
 	loaded := &loadedFile{Path: "/x.json", File: &linkz.File{}, Repaired: 3}
 	require.NoError(t, writeSummary(&out, "", loaded, "http://localhost:1/ui/"))
-	assert.Contains(t, out.String(), "  Bookmarks:    0 in 0 folders\n  Repaired:     3 bookmarks (ids, tags); file rewritten\n  Web UI:")
+	assert.Contains(t, out.String(), "  Bookmarks:    0 in 0 folders\n  Repaired:     3 bookmarks (ids, tags); file rewritten\n\n  ➜  Web UI:  http://localhost:1/ui/\n\n")
+}
+
+func TestLoadLinkzFileRepairsThroughSymlink(t *testing.T) {
+	dir := t.TempDir()
+	target := filepath.Join(dir, "real", "linkz.json")
+	link := filepath.Join(dir, "linkz.json")
+	require.NoError(t, os.MkdirAll(filepath.Dir(target), 0o755))
+	require.NoError(t, os.WriteFile(target, []byte(`{"bookmarks":[{"url":"https://a.example"}]}`), 0o644))
+	require.NoError(t, os.Symlink(target, link))
+
+	loaded, err := loadLinkzFile(link)
+	require.NoError(t, err)
+	assert.Equal(t, 1, loaded.Repaired)
+
+	info, err := os.Lstat(link)
+	require.NoError(t, err)
+	assert.Equal(t, os.ModeSymlink, info.Mode()&os.ModeSymlink, "the link stays a link")
+	data, err := os.ReadFile(target)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), loaded.File.Bookmarks[0].GUID, "the real file is repaired")
+	entries, err := os.ReadDir(filepath.Dir(target))
+	require.NoError(t, err)
+	assert.Len(t, entries, 1, "no temporary file is left behind")
+}
+
+func TestLoadLinkzFileServesRepairsWhenFileIsReadOnly(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write to read-only directories")
+	}
+	dir := filepath.Join(t.TempDir(), "ro")
+	require.NoError(t, os.Mkdir(dir, 0o755))
+	path := filepath.Join(dir, "linkz.json")
+	original := `{"bookmarks":[{"url":"https://a.example","tags":["two words"]}]}`
+	require.NoError(t, os.WriteFile(path, []byte(original), 0o444))
+	require.NoError(t, os.Chmod(dir, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+
+	loaded, err := loadLinkzFile(path)
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, loaded.Repaired)
+	require.ErrorIs(t, loaded.RewriteErr, os.ErrPermission)
+	assert.NotEmpty(t, loaded.File.Bookmarks[0].GUID, "the repaired data is served")
+	assert.Equal(t, []string{"two_words"}, loaded.File.Bookmarks[0].Tags)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, original, string(data), "the file is left alone")
+
+	var out bytes.Buffer
+	require.NoError(t, writeSummary(&out, "", loaded, "http://localhost:1/ui/"))
+	assert.Contains(t, out.String(), "Repaired:     1 bookmark (ids, tags); file NOT rewritten")
+}
+
+func TestPlural(t *testing.T) {
+	assert.Equal(t, "0 folders", plural(0, "folder"))
+	assert.Equal(t, "1 folder", plural(1, "folder"))
+	assert.Equal(t, "2 folders", plural(2, "folder"))
+}
+
+func TestIsTerminal(t *testing.T) {
+	assert.False(t, isTerminal(&bytes.Buffer{}))
+
+	f, err := os.Create(filepath.Join(t.TempDir(), "out"))
+	require.NoError(t, err)
+	defer f.Close()
+	assert.False(t, isTerminal(f), "a regular file is no terminal")
 }
