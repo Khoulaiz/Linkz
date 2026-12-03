@@ -386,8 +386,21 @@ describe('editBookmark', () => {
 			return Response.json(file);
 		};
 
-		await expect(editBookmark('f', 'T', 'N', fetchFn as typeof fetch)).resolves.toEqual(file);
+		await expect(
+			editBookmark('f', { title: 'T', notes: 'N' }, fetchFn as typeof fetch)
+		).resolves.toEqual(file);
 		expect(new URL(request!.url).pathname).toBe('/bookmarks/f/edit');
 		expect(await request?.json()).toEqual({ title: 'T', notes: 'N' });
+	});
+
+	it('posts the URL if given', async () => {
+		let body: unknown;
+		const fetchFn = async (_: RequestInfo | URL, init?: RequestInit) => {
+			body = JSON.parse(String(init?.body));
+			return Response.json({ bookmarks: [] });
+		};
+
+		await editBookmark('b', { title: 'T', notes: '', url: 'https://x' }, fetchFn as typeof fetch);
+		expect(body).toEqual({ title: 'T', notes: '', url: 'https://x' });
 	});
 });

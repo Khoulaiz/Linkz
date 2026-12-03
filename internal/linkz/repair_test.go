@@ -164,28 +164,41 @@ func TestFind(t *testing.T) {
 
 func TestEdit(t *testing.T) {
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	ptr := func(s string) *string { return &s }
 	tests := []struct {
-		name        string
-		title       string
-		notes       string
-		wantTitle   string
-		wantNotes   string
-		wantUpdated bool
+		name   string
+		folder bool
+		title  string
+		notes  string
+		link   *string
+		// want is the bookmark afterwards, without UpdatedAt.
+		wantTitle, wantNotes, wantURL string
+		wantUpdated                   bool
+		wantErr                       error
 	}{
-		{name: "changed", title: "New", notes: "line 1\nline 2", wantTitle: "New", wantNotes: "line 1\nline 2", wantUpdated: true},
-		{name: "white space trimmed", title: "  New ", notes: "\nn\n", wantTitle: "New", wantNotes: "n", wantUpdated: true},
-		{name: "notes removed", title: "Old", notes: "", wantTitle: "Old", wantNotes: "", wantUpdated: true},
-		{name: "unchanged", title: "Old ", notes: "old notes", wantTitle: "Old", wantNotes: "old notes"},
+		{name: "changed", title: "New", notes: "line 1\nline 2", wantTitle: "New", wantNotes: "line 1\nline 2", wantURL: "https://old.example", wantUpdated: true},
+		{name: "white space trimmed", title: "  New ", notes: "\nn\n", link: ptr(" https://new.example "), wantTitle: "New", wantNotes: "n", wantURL: "https://new.example", wantUpdated: true},
+		{name: "notes removed", title: "Old", notes: "", wantTitle: "Old", wantNotes: "", wantURL: "https://old.example", wantUpdated: true},
+		{name: "unchanged", title: "Old ", notes: "old notes", link: ptr("https://old.example"), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example"},
+		{name: "url changed", title: "Old", notes: "old notes", link: ptr("https://new.example/a?b=c"), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://new.example/a?b=c", wantUpdated: true},
+		{name: "url not absolute", title: "New", link: ptr("new.example"), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantErr: ErrInvalidURL},
+		{name: "url removed from link", title: "New", link: ptr(" "), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantErr: ErrInvalidURL},
+		{name: "url removed from folder", folder: true, title: "Old", notes: "old notes", link: ptr(""), wantTitle: "Old", wantNotes: "old notes", wantUpdated: true},
 	}
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			b := Bookmark{Title: "Old", Notes: "old notes", Children: []Bookmark{}}
+			b := Bookmark{Title: "Old", Notes: "old notes", URL: "https://old.example"}
+			if tc.folder {
+				b.Children = []Bookmark{}
+			}
 
-			b.Edit(tc.title, tc.notes, now)
+			err := b.Edit(tc.title, tc.notes, tc.link, now)
 
+			require.ErrorIs(t, err, tc.wantErr)
 			assert.Equal(t, tc.wantTitle, b.Title)
 			assert.Equal(t, tc.wantNotes, b.Notes)
+			assert.Equal(t, tc.wantURL, b.URL)
 			assert.Equal(t, tc.wantUpdated, b.UpdatedAt.Equal(now))
 		})
 	}

@@ -7,6 +7,7 @@
 	import { countBookmarks, folderTree } from '#lib/linkz.ts';
 	import { linkzData, loadOnce } from '#lib/data.svelte.ts';
 	import FolderTree from '#lib/components/FolderTree.svelte';
+	import EditDialog from '#lib/components/EditDialog.svelte';
 	import SearchField from '#lib/components/SearchField.svelte';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
 	import type { LayoutProps } from './$types';
@@ -98,3 +99,5 @@
 		{/if}
 	</main>
 </div>
+
+<EditDialog />

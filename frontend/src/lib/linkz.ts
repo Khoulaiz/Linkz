@@ -108,14 +108,16 @@ export function moveBookmark(
 	return post<LinkzFile>(guid, 'move', { folder }, fetchFn);
 }
 
-/** editBookmark sets the title and notes of the bookmark with guid and returns the changed file. */
+/**
+ * editBookmark sets the title, notes and, if given, the URL of the bookmark
+ * with guid and returns the changed file.
+ */
 export function editBookmark(
 	guid: string,
-	title: string,
-	notes: string,
+	fields: { title: string; notes: string; url?: string },
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
-	return post<LinkzFile>(guid, 'edit', { title, notes }, fetchFn);
+	return post<LinkzFile>(guid, 'edit', fields, fetchFn);
 }
 
 /** bookmarkKey identifies b among its siblings; parentKey is the key of its folder. */

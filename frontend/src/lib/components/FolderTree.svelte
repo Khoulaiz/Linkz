@@ -5,9 +5,8 @@
 	import { resolve } from '$app/paths';
 	import Icon from '@iconify/svelte';
 	import pencilIcon from '@iconify-icons/lucide/pencil';
-	import { drag, linkzData, moveTo } from '#lib/data.svelte.ts';
-	import FolderEditDialog from './FolderEditDialog.svelte';
-	import type { FolderNode } from '#lib/linkz.ts';
+	import { drag, editing, linkzData, moveTo } from '#lib/data.svelte.ts';
+	import { findFolder, type FolderNode } from '#lib/linkz.ts';
 
 	let {
 		folders,
@@ -40,11 +39,6 @@
 	function open(id: string | undefined) {
 		if (id && id !== selected) goto(resolve('/[...id]', { id }));
 	}
-
-	/** editing is the folder whose title and notes are being edited. */
-	let editing = $state<FolderNode>();
-	/** editButton opened the dialog and gets the focus back. */
-	let editButton = $state<HTMLElement>();
 
 	// Drag and drop: cards (see LinkCard) are dropped on a folder, or on
 	// "All bookmarks" (folder "") to move them to the top level.
@@ -123,7 +117,8 @@
 {#snippet label(node: FolderNode)}
 	<span class="flex min-w-0 flex-1 flex-col">
 		<span class="flex items-center gap-2">
-			<span class="truncate font-semibold">{node.title}</span>
+			<!-- flex-1 pushes the edit button and the count to the right end. -->
+			<span class="min-w-0 flex-1 truncate font-semibold">{node.title}</span>
 			<!-- Stop the events, or the tree would open the folder or handle the keys. -->
 			{#if linkzData.write}
 				<button
@@ -133,20 +128,20 @@
 					aria-label="Edit {node.title}"
 					onclick={(e) => {
 						e.stopPropagation();
-						editButton = e.currentTarget;
-						editing = node;
+						const folder = findFolder(linkzData.file?.bookmarks ?? [], node.id);
+						if (folder) editing.open(folder, e.currentTarget);
 					}}
 					onkeydown={(e) => e.stopPropagation()}
 				>
 					<Icon icon={pencilIcon} class="size-3.5" aria-hidden="true" />
 				</button>
 			{/if}
-			<span class="ml-auto badge preset-tonal-surface text-xs" title="{node.count} bookmarks">
+			<span class="badge preset-tonal-surface text-xs" title="{node.count} bookmarks">
 				{node.count}
 			</span>
 		</span>
 		{#if node.notes}
-			<span class="line-clamp-2 text-xs text-surface-600-400">{node.notes}</span>
+			<span class="line-clamp-2 text-xs text-surface-700 dark:text-surface-200">{node.notes}</span>
 		{/if}
 	</span>
 {/snippet}
@@ -226,5 +221,3 @@
 		<p class="mt-3 card preset-tonal-error p-2 text-xs" role="alert">{moveError}</p>
 	{/if}
 </nav>
-
-<FolderEditDialog folder={editing} returnFocus={editButton} onclose={() => (editing = undefined)} />

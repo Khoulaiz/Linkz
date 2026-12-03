@@ -37,8 +37,8 @@ const UIFallback = "200.html"
 // then redirects to the UI.
 const LoginPath = "/login"
 
-// maxBodySize limits request bodies; a tag is a few bytes.
-const maxBodySize = 4 << 10
+// maxBodySize limits request bodies: room for long URLs and notes.
+const maxBodySize = 64 << 10
 
 // ErrConflict is wrapped by Bookmarks errors that a retry with the same
 // request cannot fix, such as a linkz file that changed on disk.
@@ -55,9 +55,10 @@ type Bookmarks interface {
 	// or to the top level if folder is "", saves the file and returns it as
 	// JSON. See linkz.File.Move for the errors.
 	Move(guid, folder string) ([]byte, error)
-	// Edit sets the title and notes of the bookmark with guid, saves the
-	// file and returns it as JSON.
-	Edit(guid, title, notes string) ([]byte, error)
+	// Edit sets the title, notes and, unless url is nil, the URL of the
+	// bookmark with guid, saves the file and returns it as JSON. See
+	// linkz.Bookmark.Edit for the errors.
+	Edit(guid, title, notes string, url *string) ([]byte, error)
 }
 
 // NewHandler returns the linkz HTTP handler. bookmarks is served under
@@ -123,17 +124,18 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler
 	})
 
 	// POST /bookmarks/{guid}/edit sets the title and notes from the body
-	// {"title": "...", "notes": "..."} and responds with the changed linkz
-	// file, like GET /data.
+	// {"title": "...", "notes": "...", "url": "..."}, and the URL if "url"
+	// is there, and responds with the changed linkz file, like GET /data.
 	mux.HandleFunc("POST /bookmarks/{guid}/edit", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Title string `json:"title"`
-			Notes string `json:"notes"`
+			Title string  `json:"title"`
+			Notes string  `json:"notes"`
+			URL   *string `json:"url"`
 		}
 		if !readJSON(w, r, &body, logger) {
 			return
 		}
-		data, err := bookmarks.Edit(r.PathValue("guid"), body.Title, body.Notes)
+		data, err := bookmarks.Edit(r.PathValue("guid"), body.Title, body.Notes, body.URL)
 		writeFile(w, r, data, err, logger)
 	})
 
@@ -179,7 +181,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, logger *slog.
 	switch {
 	case errors.Is(err, linkz.ErrBookmarkNotFound):
 		status = http.StatusNotFound
-	case errors.Is(err, linkz.ErrInvalidTag):
+	case errors.Is(err, linkz.ErrInvalidTag), errors.Is(err, linkz.ErrInvalidURL):
 		status = http.StatusBadRequest
 	case errors.Is(err, linkz.ErrDuplicateTag), errors.Is(err, linkz.ErrNotAFolder),
 		errors.Is(err, linkz.ErrMoveIntoItself), errors.Is(err, ErrConflict):

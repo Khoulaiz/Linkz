@@ -65,7 +65,7 @@
 				</Accordion.ItemTrigger>
 				<Accordion.ItemContent class="px-4 pb-4">
 					{#if bookmark.notes}
-						<p class="mb-3 text-sm whitespace-pre-line text-surface-700-300">
+						<p class="mb-3 text-sm whitespace-pre-line text-surface-700 dark:text-surface-200">
 							<Highlight text={bookmark.notes} />
 						</p>
 					{/if}
