@@ -2,11 +2,12 @@
 	import { search } from '#lib/data.svelte.ts';
 	import { highlight } from '#lib/linkz.ts';
 
-	// tag is set for a tag, which only tag terms (#word) highlight.
-	let { text, tag = false }: { text: string; tag?: boolean } = $props();
+	// Only plain search terms mark text; tags that match a #word are marked
+	// as a whole (see LinkCard).
+	let { text }: { text: string } = $props();
 </script>
 
-{#each highlight(text, search.terms, tag) as part, i (i)}{#if part.match}<mark
+{#each highlight(text, search.terms) as part, i (i)}{#if part.match}<mark
 			class="rounded-xs bg-warning-300 text-surface-950"
 		>
 			{part.text}
