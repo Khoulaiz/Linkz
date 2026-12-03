@@ -1,14 +1,18 @@
 package cli
 
 import (
+	"bytes"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	iofs "io/fs"
 	"os"
 	"path/filepath"
+	"sync"
 	"time"
 
 	"linkz/internal/linkz"
+	"linkz/internal/server"
 )
 
 var (
@@ -24,7 +28,9 @@ type loadedFile struct {
 	Path string
 	// ModTime is the file's modification time when it was read.
 	ModTime time.Time
-	File    *linkz.File
+	// Perm holds the file's permission bits, kept when it is rewritten.
+	Perm iofs.FileMode
+	File *linkz.File
 	// Repaired is the number of bookmarks fixed while loading; the file was
 	// rewritten if it is not 0, unless RewriteErr is set. See linkz.Repair.
 	Repaired int
@@ -65,12 +71,12 @@ func loadLinkzFile(path string) (*loadedFile, error) {
 		return nil, fmt.Errorf("parse linkz file: %w", err)
 	}
 
-	loaded := &loadedFile{Path: resolved, ModTime: info.ModTime(), File: f}
+	loaded := &loadedFile{Path: resolved, ModTime: info.ModTime(), Perm: info.Mode().Perm(), File: f}
 	loaded.Repaired = linkz.Repair(f, time.Now().UTC().Truncate(time.Millisecond))
 	if loaded.Repaired == 0 {
 		return loaded, nil
 	}
-	if err := rewriteLinkzFile(resolved, f, info.Mode().Perm()); err != nil {
+	if err := rewriteLinkzFile(resolved, f, loaded.Perm); err != nil {
 		loaded.RewriteErr = err
 		return loaded, nil
 	}
@@ -88,14 +94,135 @@ func rewriteLinkzFile(path string, f *linkz.File, perm iofs.FileMode) error {
 		return err
 	}
 	// Write to the file a symlink points to; renaming over the link would
-	// replace it with a copy and leave the real file unrepaired.
+	// replace it with a copy and leave the real file unchanged.
 	target, err := filepath.EvalSymlinks(path)
 	if err != nil {
-		return fmt.Errorf("rewrite repaired linkz file: %w", err)
+		return fmt.Errorf("rewrite linkz file: %w", err)
 	}
 	if err := replaceFile(target, data, perm); err != nil {
-		return fmt.Errorf("rewrite repaired linkz file: %w", err)
+		return fmt.Errorf("rewrite linkz file: %w", err)
 	}
+	return nil
+}
+
+// ErrLinkzFileChanged is returned when a change cannot be saved because the
+// linkz file was changed on disk after linkz read it.
+var ErrLinkzFileChanged = fmt.Errorf("%w: the linkz file was changed on disk; restart linkz to load it", server.ErrConflict)
+
+// store is the served linkz file; changes are written back to disk. It is
+// safe for concurrent use.
+type store struct {
+	mu     sync.Mutex // guards loaded and data
+	loaded *loadedFile
+	data   []byte // loaded.File as JSON
+	now    func() time.Time
+}
+
+func newStore(loaded *loadedFile) (*store, error) {
+	data, err := jsonv2.Marshal(loaded.File)
+	if err != nil {
+		return nil, fmt.Errorf("encode linkz file: %w", err)
+	}
+	return &store{loaded: loaded, data: data, now: time.Now}, nil
+}
+
+// JSON returns the linkz file as JSON; callers must not modify it.
+func (s *store) JSON() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.data
+}
+
+// AddTag adds tag to the bookmark with guid and rewrites the linkz file.
+// See change for when nothing changes.
+func (s *store) AddTag(guid, tag string) ([]string, error) {
+	var tags []string
+	err := s.change(func(f *linkz.File) error {
+		b := f.Find(guid)
+		if b == nil {
+			return fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, guid)
+		}
+		if err := b.AddTag(tag, s.now().UTC().Truncate(time.Millisecond)); err != nil {
+			return err
+		}
+		tags = b.Tags
+		return nil
+	})
+	return tags, err
+}
+
+// Move moves the bookmark with guid into folder ("" for the top level),
+// rewrites the linkz file and returns it as JSON. See change for when
+// nothing changes.
+func (s *store) Move(guid, folder string) ([]byte, error) {
+	err := s.change(func(f *linkz.File) error {
+		return f.Move(guid, folder, s.now().UTC().Truncate(time.Millisecond))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.JSON(), nil
+}
+
+// Edit sets the title and notes of the bookmark with guid, rewrites the
+// linkz file and returns it as JSON. See change for when nothing changes.
+func (s *store) Edit(guid, title, notes string) ([]byte, error) {
+	err := s.change(func(f *linkz.File) error {
+		b := f.Find(guid)
+		if b == nil {
+			return fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, guid)
+		}
+		b.Edit(title, notes, s.now().UTC().Truncate(time.Millisecond))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.JSON(), nil
+}
+
+// change applies fn to a copy of the linkz file and saves it. Nothing changes
+// if fn fails, if the file cannot be written, or if it was changed on disk
+// since it was read (ErrLinkzFileChanged), so no edit is lost.
+func (s *store) change(fn func(f *linkz.File) error) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	var f linkz.File
+	if err := jsonv2.Unmarshal(s.data, &f); err != nil {
+		return fmt.Errorf("copy linkz file: %w", err)
+	}
+	if err := fn(&f); err != nil {
+		return err
+	}
+	return s.save(&f)
+}
+
+// save writes f as the linkz file and makes it the served one. Callers hold mu.
+func (s *store) save(f *linkz.File) error {
+	data, err := jsonv2.Marshal(f)
+	if err != nil {
+		return fmt.Errorf("encode linkz file: %w", err)
+	}
+	if bytes.Equal(data, s.data) {
+		return nil // e.g. a move into the folder the bookmark is in
+	}
+	info, err := os.Stat(s.loaded.Path)
+	if err != nil {
+		return fmt.Errorf("save linkz file: %w", err)
+	}
+	if !info.ModTime().Equal(s.loaded.ModTime) {
+		return ErrLinkzFileChanged
+	}
+	if err := rewriteLinkzFile(s.loaded.Path, f, s.loaded.Perm); err != nil {
+		return err
+	}
+	if info, err = os.Stat(s.loaded.Path); err != nil {
+		return fmt.Errorf("save linkz file: %w", err)
+	}
+	s.loaded.ModTime = info.ModTime()
+	s.loaded.File = f
+	s.data = data
 	return nil
 }
 

@@ -5,9 +5,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
-	"linkz/internal/linkz"
+	iofs "io/fs"
 	"log/slog"
 	"maps"
 	"net"
@@ -21,6 +22,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"linkz/internal/linkz"
+	"linkz/internal/server"
 )
 
 // defaultConfigFile is the default config location relative to HOME.
@@ -774,6 +778,7 @@ func TestCountBookmarks(t *testing.T) {
 			wantLinks:   3,
 			wantFolders: 2,
 		},
+		{name: "empty folder counts", bookmarks: []linkz.Bookmark{{URL: "a"}, {Children: []linkz.Bookmark{}}}, wantLinks: 1, wantFolders: 1},
 		{name: "link with children counts as both", bookmarks: []linkz.Bookmark{{URL: "a", Children: []linkz.Bookmark{{URL: "b"}}}}, wantLinks: 2, wantFolders: 1},
 	}
 
@@ -1009,4 +1014,171 @@ func TestIsTerminal(t *testing.T) {
 	require.NoError(t, err)
 	defer f.Close()
 	assert.False(t, isTerminal(f), "a regular file is no terminal")
+}
+
+// newTestStore writes a linkz file with one bookmark, testGUID tagged "a",
+// and returns a store for it.
+func newTestStore(t *testing.T, dir string) (*store, string) {
+	t.Helper()
+	path := filepath.Join(dir, "linkz.json")
+	content := `{"bookmarks":[{"guid":"` + testGUID + `","url":"https://a.example","tags":["a"],"extra":1}]}`
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	loaded, err := loadLinkzFile(path)
+	require.NoError(t, err)
+	s, err := newStore(loaded)
+	require.NoError(t, err)
+	s.now = func() time.Time { return time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC) }
+	return s, path
+}
+
+func TestStoreAddTag(t *testing.T) {
+	s, path := newTestStore(t, t.TempDir())
+
+	tags, err := s.AddTag(testGUID, "two words")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "two_words"}, tags)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"tags": [`+"\n"+`        "a",`+"\n"+`        "two_words"`)
+	assert.Contains(t, string(data), `"updated_at": "2026-12-03T10:00:00Z"`)
+	assert.Contains(t, string(data), `"extra": 1`, "unknown members survive")
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, iofs.FileMode(0o600), info.Mode().Perm())
+	assert.Contains(t, string(s.JSON()), `"two_words"`, "GET /data serves the new tag")
+
+	// A second change still works: the store keeps track of its own write.
+	_, err = s.AddTag(testGUID, "b")
+	require.NoError(t, err)
+
+	_, err = s.AddTag(testGUID, "b")
+	require.ErrorIs(t, err, linkz.ErrDuplicateTag)
+	_, err = s.AddTag("nope", "b")
+	require.ErrorIs(t, err, linkz.ErrBookmarkNotFound)
+}
+
+func TestStoreAddTagRefusesFileChangedOnDisk(t *testing.T) {
+	s, path := newTestStore(t, t.TempDir())
+	edited := `{"bookmarks":[{"url":"https://edited.example"}]}`
+	require.NoError(t, os.WriteFile(path, []byte(edited), 0o600))
+	require.NoError(t, os.Chtimes(path, time.Time{}, time.Now().Add(time.Minute)))
+
+	_, err := s.AddTag(testGUID, "b")
+
+	require.ErrorIs(t, err, ErrLinkzFileChanged)
+	require.ErrorIs(t, err, server.ErrConflict)
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, edited, string(data), "the edit on disk is kept")
+	assert.Equal(t, []string{"a"}, s.loaded.File.Bookmarks[0].Tags, "the tag is not kept in memory either")
+}
+
+func TestStoreAddTagUndoesWhenWriteFails(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can write to read-only directories")
+	}
+	dir := filepath.Join(t.TempDir(), "ro")
+	require.NoError(t, os.Mkdir(dir, 0o755))
+	s, _ := newTestStore(t, dir)
+	require.NoError(t, os.Chmod(dir, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
+	before := string(s.JSON())
+
+	_, err := s.AddTag(testGUID, "b")
+
+	require.ErrorIs(t, err, os.ErrPermission)
+	b := s.loaded.File.Bookmarks[0]
+	assert.Equal(t, []string{"a"}, b.Tags)
+	assert.True(t, b.UpdatedAt.IsZero())
+	assert.Equal(t, before, string(s.JSON()))
+}
+
+func TestStoreMove(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	content := `{"bookmarks":[` +
+		`{"guid":"aaaaaaaaaaaaaaaaaaa0","url":"https://a.example"},` +
+		`{"guid":"bbbbbbbbbbbbbbbbbbb0","title":"F","children":[{"guid":"ccccccccccccccccccc0","url":"https://c.example"}]}]}`
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	loaded, err := loadLinkzFile(path)
+	require.NoError(t, err)
+	s, err := newStore(loaded)
+	require.NoError(t, err)
+
+	data, err := s.Move("aaaaaaaaaaaaaaaaaaa0", "bbbbbbbbbbbbbbbbbbb0")
+	require.NoError(t, err)
+
+	var got linkz.File
+	require.NoError(t, json.Unmarshal(data, &got))
+	require.Len(t, got.Bookmarks, 1)
+	require.Len(t, got.Bookmarks[0].Children, 2)
+	assert.Equal(t, "aaaaaaaaaaaaaaaaaaa0", got.Bookmarks[0].Children[1].GUID)
+	onDisk, err := os.ReadFile(path)
+	require.NoError(t, err)
+	reread, err := linkz.Parse(path, onDisk)
+	require.NoError(t, err, "the written file is valid")
+	assert.Equal(t, "aaaaaaaaaaaaaaaaaaa0", reread.Bookmarks[0].Children[1].GUID)
+
+	_, err = s.Move("ccccccccccccccccccc0", "")
+	require.NoError(t, err)
+	_, err = s.Move("aaaaaaaaaaaaaaaaaaa0", "")
+	require.NoError(t, err, "the last bookmark may leave a folder")
+
+	onDisk, err = os.ReadFile(path)
+	require.NoError(t, err)
+	reread, err = linkz.Parse(path, onDisk)
+	require.NoError(t, err, "a file with an empty folder is valid")
+	assert.True(t, reread.Bookmarks[0].IsFolder())
+	assert.Empty(t, reread.Bookmarks[0].Children)
+	assert.Contains(t, string(s.JSON()), `"children":[]`, "GET /data serves the empty folder")
+
+	// The empty folder can take a bookmark again, through the store's copy.
+	_, err = s.Move("aaaaaaaaaaaaaaaaaaa0", "bbbbbbbbbbbbbbbbbbb0")
+	require.NoError(t, err)
+}
+
+func TestStoreMoveToSameFolderDoesNotWrite(t *testing.T) {
+	s, path := newTestStore(t, t.TempDir())
+	old := time.Now().Add(-time.Hour).Truncate(time.Second)
+	require.NoError(t, os.Chtimes(path, old, old))
+	s.loaded.ModTime = old
+
+	_, err := s.Move(testGUID, "")
+
+	require.NoError(t, err)
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.True(t, info.ModTime().Equal(old), "the file is not rewritten")
+}
+
+func TestStoreEdit(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	content := `{"bookmarks":[{"guid":"` + testGUID + `","title":"Old","notes":"old","children":[]}]}`
+	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
+	loaded, err := loadLinkzFile(path)
+	require.NoError(t, err)
+	s, err := newStore(loaded)
+	require.NoError(t, err)
+
+	data, err := s.Edit(testGUID, "New title", "line 1\nline 2")
+
+	require.NoError(t, err)
+	assert.Contains(t, string(data), `"title":"New title"`)
+	reread, err := linkz.Parse(path, mustReadFile(t, path))
+	require.NoError(t, err)
+	b := reread.Bookmarks[0]
+	assert.Equal(t, "New title", b.Title)
+	assert.Equal(t, "line 1\nline 2", b.Notes)
+	assert.False(t, b.UpdatedAt.IsZero())
+	assert.True(t, b.IsFolder(), "the empty folder stays a folder")
+
+	_, err = s.Edit("nope", "x", "")
+	require.ErrorIs(t, err, linkz.ErrBookmarkNotFound)
+}
+
+func mustReadFile(t *testing.T, path string) []byte {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	return data
 }

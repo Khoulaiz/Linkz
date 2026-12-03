@@ -3,6 +3,7 @@ import {
 	addTag,
 	bookmarkKey,
 	countBookmarks,
+	editBookmark,
 	filterBookmarks,
 	findFolder,
 	folderTree,
@@ -12,7 +13,10 @@ import {
 	isFolder,
 	loadLinkz,
 	matches,
+	moveBookmark,
+	normalizeTag,
 	parseQuery,
+	saveTag,
 	type Bookmark
 } from './linkz.ts';
 
@@ -26,7 +30,7 @@ describe('countBookmarks', () => {
 			{ links: 3, folders: 2 }
 		],
 		['link with children', [{ url: 'a', children: [{ url: 'b' }] }], { links: 2, folders: 1 }],
-		['empty children is no folder', [{ url: 'a', children: [] }], { links: 1, folders: 0 }]
+		['empty folder counts', [{ url: 'a', children: [] }], { links: 1, folders: 1 }]
 	])('%s', (_, bookmarks, want) => {
 		expect(countBookmarks(bookmarks)).toEqual(want);
 	});
@@ -35,7 +39,7 @@ describe('countBookmarks', () => {
 describe('isFolder', () => {
 	it.each<[Bookmark, boolean]>([
 		[{ url: 'a' }, false],
-		[{ children: [] }, false],
+		[{ children: [] }, true],
 		[{ children: [{ url: 'a' }] }, true]
 	])('%o is %s', (b, want) => {
 		expect(isFolder(b)).toBe(want);
@@ -95,7 +99,10 @@ describe('folderTree', () => {
 				title: 'Private',
 				notes: 'mine',
 				count: 3,
-				children: [{ id: 'g1/1', title: 'Sub', count: 2 }]
+				children: [
+					{ id: 'g1/1', title: 'Sub', count: 2 },
+					{ id: 'g1/2', title: 'Empty', count: 0 }
+				]
 			},
 			{ id: 'root/2', title: 'Untitled folder', count: 1 }
 		]);
@@ -284,5 +291,85 @@ describe('addTag', () => {
 		['Grid', 'GitHub', 'Grid #GitHub']
 	])('%s + %s', (text, tag, want) => {
 		expect(addTag(text, tag)).toBe(want);
+	});
+});
+
+describe('normalizeTag', () => {
+	it.each([
+		['go', 'go'],
+		['two words', 'two_words'],
+		[' a\tb ', '_a_b_'],
+		['', '']
+	])('%j becomes %j', (tag, want) => {
+		expect(normalizeTag(tag)).toBe(want);
+	});
+});
+
+describe('saveTag', () => {
+	it('posts the tag as JSON and returns the tags', async () => {
+		let request: Request | undefined;
+		const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+			request = new Request(new URL(String(input), 'http://x'), init);
+			return Response.json({ tags: ['a', 'b'] });
+		};
+
+		await expect(saveTag('g/1', 'b', fetchFn as typeof fetch)).resolves.toEqual(['a', 'b']);
+		expect(request?.method).toBe('POST');
+		expect(new URL(request!.url).pathname).toBe('/bookmarks/g%2F1/tags');
+		expect(request?.headers.get('Content-Type')).toBe('application/json');
+		expect(await request?.json()).toEqual({ tag: 'b' });
+	});
+
+	it('throws the server error', async () => {
+		const fetchFn = async () =>
+			Response.json({ error: 'the linkz file was changed on disk' }, { status: 409 });
+
+		await expect(saveTag('g', 'b', fetchFn as typeof fetch)).rejects.toThrow('changed on disk');
+	});
+
+	it('throws the status without a JSON body', async () => {
+		const fetchFn = async () =>
+			new Response('oops', { status: 500, statusText: 'Internal Server Error' });
+
+		await expect(saveTag('g', 'b', fetchFn as typeof fetch)).rejects.toThrow(
+			'500 Internal Server Error'
+		);
+	});
+});
+
+describe('moveBookmark', () => {
+	it('posts the folder and returns the changed file', async () => {
+		let request: Request | undefined;
+		const file = { bookmarks: [{ guid: 'f', children: [{ guid: 'b', url: 'u' }] }] };
+		const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+			request = new Request(new URL(String(input), 'http://x'), init);
+			return Response.json(file);
+		};
+
+		await expect(moveBookmark('b', 'f', fetchFn as typeof fetch)).resolves.toEqual(file);
+		expect(new URL(request!.url).pathname).toBe('/bookmarks/b/move');
+		expect(await request?.json()).toEqual({ folder: 'f' });
+	});
+
+	it('throws the server error', async () => {
+		const fetchFn = async () =>
+			Response.json({ error: 'cannot move the last bookmark out of a folder' }, { status: 409 });
+
+		await expect(moveBookmark('b', '', fetchFn as typeof fetch)).rejects.toThrow('last bookmark');
+	});
+});
+
+describe('editBookmark', () => {
+	it('posts title and notes and returns the changed file', async () => {
+		let request: Request | undefined;
+		const file = { bookmarks: [{ guid: 'f', title: 'T', notes: 'N', children: [] }] };
+		const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+			request = new Request(new URL(String(input), 'http://x'), init);
+			return Response.json(file);
+		};
+
+		await expect(editBookmark('f', 'T', 'N', fetchFn as typeof fetch)).resolves.toEqual(file);
+		expect(new URL(request!.url).pathname).toBe('/bookmarks/f/edit');
+		expect(await request?.json()).toEqual({ title: 'T', notes: 'N' });
 	});
 });

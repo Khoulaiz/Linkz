@@ -47,5 +47,11 @@
 		</p>
 	</div>
 {:else}
-	<p class="py-12 text-center text-surface-600-400">There are no bookmarks here yet.</p>
+	<p class="py-12 text-center text-surface-600-400">
+		{#if inFolder}
+			This folder is empty. Drag a card onto it in the folder list to fill it.
+		{:else}
+			There are no bookmarks here yet.
+		{/if}
+	</p>
 {/if}

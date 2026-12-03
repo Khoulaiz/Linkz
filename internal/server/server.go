@@ -3,6 +3,7 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -13,6 +14,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"linkz/internal/linkz"
 )
 
 const (
@@ -30,21 +33,88 @@ const UIPath = "/ui"
 // their own, such as the client-side route /ui/<folder id>.
 const UIFallback = "200.html"
 
-// NewHandler returns the linkz HTTP handler. data is the JSON document
-// returned by GET /data, and ui holds
-// the frontend files served under UIPath. data must not be modified
-// afterwards. The returned handler is safe for concurrent use as long as ui
-// is.
-func NewHandler(data []byte, ui fs.FS, logger *slog.Logger) http.Handler {
+// maxBodySize limits request bodies; a tag is a few bytes.
+const maxBodySize = 4 << 10
+
+// ErrConflict is wrapped by Bookmarks errors that a retry with the same
+// request cannot fix, such as a linkz file that changed on disk.
+var ErrConflict = errors.New("conflict")
+
+// Bookmarks is the linkz file the handler serves and changes.
+type Bookmarks interface {
+	// JSON returns the linkz file as JSON.
+	JSON() []byte
+	// AddTag adds tag to the bookmark with guid, saves the file and returns
+	// the bookmark's tags. See linkz.Bookmark.AddTag for the errors.
+	AddTag(guid, tag string) ([]string, error)
+	// Move moves the bookmark with guid into the folder with guid folder,
+	// or to the top level if folder is "", saves the file and returns it as
+	// JSON. See linkz.File.Move for the errors.
+	Move(guid, folder string) ([]byte, error)
+	// Edit sets the title and notes of the bookmark with guid, saves the
+	// file and returns it as JSON.
+	Edit(guid, title, notes string) ([]byte, error)
+}
+
+// NewHandler returns the linkz HTTP handler. bookmarks is served under
+// /data, and ui holds the frontend files served under UIPath. The returned
+// handler is safe for concurrent use as long as bookmarks and ui are.
+func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 
 	// GET /data responds with the parsed linkz file as JSON.
 	mux.HandleFunc("GET /data", func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusOK)
-		if _, err := w.Write(data); err != nil {
+		if _, err := w.Write(bookmarks.JSON()); err != nil {
 			logger.Error("write data response", "err", err)
 		}
+	})
+
+	// POST /bookmarks/{guid}/tags adds the tag in the body {"tag": "..."} to
+	// a bookmark and responds with its tags: {"tags": [...]}.
+	mux.HandleFunc("POST /bookmarks/{guid}/tags", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Tag string `json:"tag"`
+		}
+		if !readJSON(w, r, &body, logger) {
+			return
+		}
+		tags, err := bookmarks.AddTag(r.PathValue("guid"), body.Tag)
+		if err != nil {
+			writeError(w, r, err, logger)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string][]string{"tags": tags}, logger)
+	})
+
+	// POST /bookmarks/{guid}/move moves a bookmark into the folder in the
+	// body {"folder": "<guid>"}, or to the top level for "", and responds
+	// with the changed linkz file, like GET /data.
+	mux.HandleFunc("POST /bookmarks/{guid}/move", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Folder string `json:"folder"`
+		}
+		if !readJSON(w, r, &body, logger) {
+			return
+		}
+		data, err := bookmarks.Move(r.PathValue("guid"), body.Folder)
+		writeFile(w, r, data, err, logger)
+	})
+
+	// POST /bookmarks/{guid}/edit sets the title and notes from the body
+	// {"title": "...", "notes": "..."} and responds with the changed linkz
+	// file, like GET /data.
+	mux.HandleFunc("POST /bookmarks/{guid}/edit", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Title string `json:"title"`
+			Notes string `json:"notes"`
+		}
+		if !readJSON(w, r, &body, logger) {
+			return
+		}
+		data, err := bookmarks.Edit(r.PathValue("guid"), body.Title, body.Notes)
+		writeFile(w, r, data, err, logger)
 	})
 
 	// GET /ui/ serves the frontend files, and UIFallback for client-side
@@ -52,6 +122,61 @@ func NewHandler(data []byte, ui fs.FS, logger *slog.Logger) http.Handler {
 	mux.Handle("GET "+UIPath+"/", http.StripPrefix(UIPath, uiHandler(ui)))
 
 	return mux
+}
+
+// readJSON decodes the JSON request body into v. It responds with an error
+// and returns false if that fails.
+func readJSON(w http.ResponseWriter, r *http.Request, v any, logger *slog.Logger) bool {
+	// Only JSON: a page on another site cannot send it without a CORS
+	// preflight, which this server never allows.
+	if mt, _, _ := strings.Cut(r.Header.Get("Content-Type"), ";"); strings.TrimSpace(mt) != "application/json" {
+		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "content type must be application/json"}, logger)
+		return false
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodySize)).Decode(v); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"}, logger)
+		return false
+	}
+	return true
+}
+
+// writeFile responds with data, the linkz file as JSON, or with err.
+func writeFile(w http.ResponseWriter, r *http.Request, data []byte, err error, logger *slog.Logger) {
+	if err != nil {
+		writeError(w, r, err, logger)
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(data); err != nil {
+		logger.Error("write linkz file response", "err", err)
+	}
+}
+
+// writeError responds with err and the status that fits it.
+func writeError(w http.ResponseWriter, r *http.Request, err error, logger *slog.Logger) {
+	status := http.StatusInternalServerError
+	switch {
+	case errors.Is(err, linkz.ErrBookmarkNotFound):
+		status = http.StatusNotFound
+	case errors.Is(err, linkz.ErrInvalidTag):
+		status = http.StatusBadRequest
+	case errors.Is(err, linkz.ErrDuplicateTag), errors.Is(err, linkz.ErrNotAFolder),
+		errors.Is(err, linkz.ErrMoveIntoItself), errors.Is(err, ErrConflict):
+		status = http.StatusConflict
+	default:
+		logger.Error("change bookmarks", "path", r.URL.Path, "err", err)
+	}
+	writeJSON(w, status, map[string]string{"error": err.Error()}, logger)
+}
+
+// writeJSON responds with status and v as JSON.
+func writeJSON(w http.ResponseWriter, status int, v any, logger *slog.Logger) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(v); err != nil {
+		logger.Error("write JSON response", "err", err)
+	}
 }
 
 // uiHandler serves the files in ui. Paths without a file extension that

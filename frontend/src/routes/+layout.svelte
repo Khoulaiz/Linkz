@@ -25,57 +25,65 @@
 	const folders = $derived(file ? folderTree(file.bookmarks) : []);
 	// The folder shown by /ui/<id>; undefined on the root route.
 	const selected = $derived(page.params.id);
+
+	// Panels for the folder tree and the cards; main gives them its background.
+	const panel = 'rounded-container p-3';
 </script>
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-<AppBar class="sticky top-0 z-20 border-b border-surface-200-800 bg-surface-100-900">
-	<AppBar.Toolbar class="grid w-full grid-cols-[1fr_auto] items-center px-4">
-		<AppBar.Headline class="flex items-baseline gap-3">
-			<h1 class="h4">Linkz</h1>
-			{#if counts}
-				<span class="text-sm text-surface-600-400">
-					{counts.links} bookmarks · {counts.folders} folders
-				</span>
-			{/if}
-		</AppBar.Headline>
-		<AppBar.Trail>
-			{#if mounted}
-				<AppearanceControls />
-			{/if}
-		</AppBar.Trail>
-	</AppBar.Toolbar>
-</AppBar>
+<!-- A full-height column, so main's background reaches the bottom of the window. -->
+<div class="flex min-h-dvh flex-col">
+	<AppBar class="sticky top-0 z-20 border-b border-surface-200-800 bg-surface-100-900">
+		<AppBar.Toolbar class="grid w-full grid-cols-[1fr_auto] items-center px-4">
+			<AppBar.Headline class="flex items-baseline gap-3">
+				<h1 class="h4">Linkz</h1>
+				{#if counts}
+					<span class="text-sm text-surface-600-400">
+						{counts.links} bookmarks · {counts.folders} folders
+					</span>
+				{/if}
+			</AppBar.Headline>
+			<AppBar.Trail>
+				{#if mounted}
+					<AppearanceControls />
+				{/if}
+			</AppBar.Trail>
+		</AppBar.Toolbar>
+	</AppBar>
 
-<main class="px-4 py-6">
-	{#if linkzData.error}
-		<div class="card preset-tonal-error p-4" role="alert">
-			<p class="font-semibold">Could not load bookmarks</p>
-			<p class="text-sm">{linkzData.error}</p>
-		</div>
-	{:else if !file}
-		<div class="link-grid" aria-busy="true" aria-label="Loading bookmarks">
-			{#each Array(6) as _, i (i)}
-				<div class="h-24 placeholder animate-pulse rounded-container"></div>
-			{/each}
-		</div>
-	{:else if folders.length === 0}
-		<SearchField />
-		{@render children()}
-	{:else}
-		<div class="grid gap-6 md:grid-cols-[16rem_1fr] lg:grid-cols-[18rem_1fr]">
-			<aside
-				class="hidden self-start md:sticky md:top-20 md:block md:max-h-[calc(100vh-6rem)] md:overflow-y-auto"
-				aria-label="Folders"
-			>
-				<FolderTree {folders} {selected} total={counts?.links ?? 0} />
-			</aside>
-			<div class="min-w-0">
-				<SearchField />
-				{@render children()}
+	<!-- A little darker than the page in every theme, so the selected folder and
+     the cards stand out. -->
+	<main class="flex-1 bg-black/5 px-4 py-6 dark:bg-black/25">
+		{#if linkzData.error}
+			<div class="card preset-tonal-error p-4" role="alert">
+				<p class="font-semibold">Could not load bookmarks</p>
+				<p class="text-sm">{linkzData.error}</p>
 			</div>
-		</div>
-	{/if}
-</main>
+		{:else if !file}
+			<div class="link-grid" aria-busy="true" aria-label="Loading bookmarks">
+				{#each Array(6) as _, i (i)}
+					<div class="h-24 placeholder animate-pulse rounded-container"></div>
+				{/each}
+			</div>
+		{:else if folders.length === 0}
+			<SearchField />
+			<div class={panel}>{@render children()}</div>
+		{:else}
+			<div class="grid gap-6 md:grid-cols-[16rem_1fr] lg:grid-cols-[18rem_1fr]">
+				<aside
+					class="hidden self-start md:sticky md:top-20 md:block md:max-h-[calc(100vh-6rem)] md:overflow-y-auto {panel}"
+					aria-label="Folders"
+				>
+					<FolderTree {folders} {selected} total={counts?.links ?? 0} />
+				</aside>
+				<div class="min-w-0">
+					<SearchField />
+					<div class={panel}>{@render children()}</div>
+				</div>
+			</div>
+		{/if}
+	</main>
+</div>

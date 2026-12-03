@@ -74,7 +74,13 @@
 							<LinkCard bookmark={{ ...bookmark, children: undefined }} />
 						</div>
 					{/if}
-					<BookmarkTree bookmarks={bookmark.children!} path={key} />
+					{#if bookmark.children!.length}
+						<BookmarkTree bookmarks={bookmark.children!} path={key} />
+					{:else}
+						<p class="text-sm text-surface-600-400">
+							This folder is empty. Drag a card onto it in the folder list to fill it.
+						</p>
+					{/if}
 				</Accordion.ItemContent>
 			</Accordion.Item>
 		{/each}

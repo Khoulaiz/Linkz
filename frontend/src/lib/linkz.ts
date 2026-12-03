@@ -15,9 +15,9 @@ export interface LinkzFile {
 	bookmarks: Bookmark[];
 }
 
-/** isFolder reports whether b groups other bookmarks. */
+/** isFolder reports whether b groups other bookmarks; a folder may be empty. */
 export function isFolder(b: Bookmark): boolean {
-	return (b.children?.length ?? 0) > 0;
+	return b.children !== undefined;
 }
 
 /** countBookmarks counts links (entries with a URL) and folders at every depth. */
@@ -52,6 +52,61 @@ export async function loadLinkz(fetchFn: typeof fetch = fetch): Promise<LinkzFil
 		throw new Error(`loading /data failed: ${res.status} ${res.statusText}`);
 	}
 	return (await res.json()) as LinkzFile;
+}
+
+/** normalizeTag replaces white space in tag by "_", as the server does. */
+export function normalizeTag(tag: string): string {
+	return tag.replace(/\s/g, '_');
+}
+
+/** post sends body as JSON to the bookmark with guid and returns the JSON answer. */
+async function post<T>(
+	guid: string,
+	action: string,
+	body: unknown,
+	fetchFn: typeof fetch
+): Promise<T> {
+	const res = await fetchFn(`/bookmarks/${encodeURIComponent(guid)}/${action}`, {
+		method: 'POST',
+		headers: { 'Content-Type': 'application/json' },
+		body: JSON.stringify(body)
+	});
+	const answer = (await res.json().catch(() => undefined)) as (T & { error?: string }) | undefined;
+	if (!res.ok || !answer) {
+		throw new Error(answer?.error ?? `${action} failed: ${res.status} ${res.statusText}`);
+	}
+	return answer;
+}
+
+/** saveTag adds tag to the bookmark with guid on the server and returns its tags. */
+export async function saveTag(
+	guid: string,
+	tag: string,
+	fetchFn: typeof fetch = fetch
+): Promise<string[]> {
+	return (await post<{ tags: string[] }>(guid, 'tags', { tag }, fetchFn)).tags;
+}
+
+/**
+ * moveBookmark moves the bookmark with guid into the folder with guid folder,
+ * or to the top level for "", and returns the changed file.
+ */
+export function moveBookmark(
+	guid: string,
+	folder: string,
+	fetchFn: typeof fetch = fetch
+): Promise<LinkzFile> {
+	return post<LinkzFile>(guid, 'move', { folder }, fetchFn);
+}
+
+/** editBookmark sets the title and notes of the bookmark with guid and returns the changed file. */
+export function editBookmark(
+	guid: string,
+	title: string,
+	notes: string,
+	fetchFn: typeof fetch = fetch
+): Promise<LinkzFile> {
+	return post<LinkzFile>(guid, 'edit', { title, notes }, fetchFn);
 }
 
 /** bookmarkKey identifies b among its siblings; parentKey is the key of its folder. */

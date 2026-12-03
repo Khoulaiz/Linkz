@@ -35,7 +35,7 @@
             "type": "object",
             "$ref": "#/definitions/bookmark"
           },
-          "minItems": 1
+          "description": "Makes the bookmark a folder. An empty array is an empty folder."
         }
       },
       "anyOf": [
