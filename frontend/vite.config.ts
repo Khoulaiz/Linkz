@@ -15,13 +15,18 @@ export default defineConfig({
 				runes: ({ filename }) =>
 					filename.split(/[/\\]/).includes('node_modules') ? undefined : true
 			},
-			adapter: adapter(),
+			// 200.html serves client-side routes like /ui/<folder id> (see internal/server).
+			adapter: adapter({ fallback: '200.html' }),
 			paths: {
 				// The Go server serves the built app under /ui (see internal/server).
 				base: '/ui'
 			}
 		})
 	],
+	server: {
+		// In `vite dev`, forward data requests to a locally running linkz server.
+		proxy: { '/data': 'http://localhost:8888' }
+	},
 	test: {
 		expect: { requireAssertions: true },
 		projects: [

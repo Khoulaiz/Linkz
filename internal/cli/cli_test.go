@@ -370,7 +370,8 @@ func TestRunServesData(t *testing.T) {
   Linkz file:   %s
   Modified:     %s
   Bookmarks:    1 in 0 folders
-`, wantConfig, linkzPath, info.ModTime().Format(summaryTimeLayout)), stdout.String())
+  Web UI:       http://localhost:%d/ui/
+`, wantConfig, linkzPath, info.ModTime().Format(summaryTimeLayout), port), stdout.String())
 			assert.Contains(t, stderr.String(), "server listening")
 			assert.Contains(t, stderr.String(), "server stopped")
 		})

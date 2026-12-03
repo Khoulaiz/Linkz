@@ -3,16 +3,20 @@ package cli
 import (
 	"fmt"
 	"io"
+	"net"
+	"strconv"
 
 	"linkz/internal/linkz"
+	"linkz/internal/server"
 )
 
 // summaryTimeLayout is how the linkz file's modification time is printed.
 const summaryTimeLayout = "2006-01-02 15:04:05 MST"
 
-// writeSummary prints where the served data comes from and how many
-// bookmarks it holds. configFile is empty when no config file was read.
-func writeSummary(w io.Writer, configFile string, loaded *loadedFile) error {
+// writeSummary prints where the served data comes from, how many bookmarks
+// it holds and where the web UI will be. configFile is empty when no config
+// file was read.
+func writeSummary(w io.Writer, configFile string, loaded *loadedFile, ui string) error {
 	if configFile == "" {
 		configFile = "(none)"
 	}
@@ -22,11 +26,18 @@ func writeSummary(w io.Writer, configFile string, loaded *loadedFile) error {
   Linkz file:   %s
   Modified:     %s
   Bookmarks:    %d in %d folders
-`, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), links, folders)
+  Web UI:       %s
+`, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), links, folders, ui)
 	if err != nil {
 		return fmt.Errorf("write summary: %w", err)
 	}
 	return nil
+}
+
+// uiURL returns the address of the web UI on the local machine. It uses
+// localhost even with -bindExtern, which also listens there.
+func uiURL(port uint16) string {
+	return "http://" + net.JoinHostPort("localhost", strconv.Itoa(int(port))) + server.UIPath + "/"
 }
 
 // countBookmarks counts entries with a URL as links and entries with

@@ -1,13 +1,78 @@
 <script lang="ts">
 	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
+	import { AppBar } from '@skeletonlabs/skeleton-svelte';
+	import { onMount } from 'svelte';
+	import { page } from '$app/state';
+	import { countBookmarks, folderTree } from '#lib/linkz.ts';
+	import { linkzData, loadOnce } from '#lib/data.svelte.ts';
+	import FolderTree from '#lib/components/FolderTree.svelte';
+	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
+
+	// Pages are prerendered as empty shells; data and controls need the browser.
+	let mounted = $state(false);
+	onMount(() => {
+		mounted = true;
+		loadOnce();
+	});
+
+	const file = $derived(linkzData.file);
+	const counts = $derived(file ? countBookmarks(file.bookmarks) : undefined);
+	const folders = $derived(file ? folderTree(file.bookmarks) : []);
+	// The folder shown by /ui/<id>; undefined on the root route.
+	const selected = $derived(page.params.id);
 </script>
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
 </svelte:head>
 
-{@render children()}
+<AppBar class="sticky top-0 z-20 border-b border-surface-200-800 bg-surface-100-900">
+	<AppBar.Toolbar class="grid w-full grid-cols-[1fr_auto] items-center px-4">
+		<AppBar.Headline class="flex items-baseline gap-3">
+			<h1 class="h4">Linkz</h1>
+			{#if counts}
+				<span class="text-sm text-surface-600-400">
+					{counts.links} bookmarks · {counts.folders} folders
+				</span>
+			{/if}
+		</AppBar.Headline>
+		<AppBar.Trail>
+			{#if mounted}
+				<AppearanceControls />
+			{/if}
+		</AppBar.Trail>
+	</AppBar.Toolbar>
+</AppBar>
+
+<main class="px-4 py-6">
+	{#if linkzData.error}
+		<div class="card preset-tonal-error p-4" role="alert">
+			<p class="font-semibold">Could not load bookmarks</p>
+			<p class="text-sm">{linkzData.error}</p>
+		</div>
+	{:else if !file}
+		<div class="link-grid" aria-busy="true" aria-label="Loading bookmarks">
+			{#each Array(6) as _, i (i)}
+				<div class="h-24 placeholder animate-pulse rounded-container"></div>
+			{/each}
+		</div>
+	{:else if folders.length === 0}
+		{@render children()}
+	{:else}
+		<div class="grid gap-6 md:grid-cols-[16rem_1fr] lg:grid-cols-[18rem_1fr]">
+			<aside
+				class="hidden self-start md:sticky md:top-20 md:block md:max-h-[calc(100vh-6rem)] md:overflow-y-auto"
+				aria-label="Folders"
+			>
+				<FolderTree {folders} {selected} total={counts?.links ?? 0} />
+			</aside>
+			<div class="min-w-0">
+				{@render children()}
+			</div>
+		</div>
+	{/if}
+</main>
