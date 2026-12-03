@@ -89,45 +89,51 @@
 	// navigating, which blurs the input in Safari and Firefox.
 	afterNavigate(() => setTimeout(() => input?.focus()));
 	onDestroy(() => clearTimeout(timer));
+	import AddBookmarkButton from './AddBookmarkButton.svelte';
 </script>
 
 <svelte:window {onkeydown} />
 
-<search class="relative mb-6 block">
-	<Icon
-		icon={searchIcon}
-		class="pointer-events-none absolute top-1/2 left-5 size-5 -translate-y-1/2 text-surface-600-400"
-		aria-hidden="true"
-	/>
-	<input
-		type="search"
-		class="input rounded-full py-3 ps-13 pe-14 text-lg shadow-sm [&::-webkit-search-cancel-button]:appearance-none"
-		placeholder="Search bookmarks, #word searches tags"
-		aria-label="Search bookmarks"
-		aria-describedby="search-hint"
-		autocomplete="off"
-		spellcheck="false"
-		bind:this={input}
-		bind:value={search.text}
-		oninput={() => apply()}
-		onkeydown={onInputKeydown}
-	/>
-	{#if search.text}
-		<!-- Replaces the browser's tiny clear button, which is hidden above. -->
-		<button
-			type="button"
-			class="absolute top-1/2 right-2 btn-icon size-10 -translate-y-1/2 rounded-full hover:preset-tonal"
-			aria-label="Clear search"
-			title="Clear search (Esc)"
-			onclick={clear}
-		>
-			<Icon icon={xIcon} class="size-5" aria-hidden="true" />
-		</button>
-	{/if}
-	<span id="search-hint" class="sr-only">
-		Return opens the matching bookmarks, Shift Return opens a single match in a new tab.
-	</span>
-</search>
+<!-- The + beside the search adds a bookmark at the top level. px-3 matches
+     the padding of the card panel, so both line up. -->
+<div class="mb-6 flex items-center gap-3 px-3">
+	<search class="relative block min-w-0 flex-1">
+		<Icon
+			icon={searchIcon}
+			class="pointer-events-none absolute top-1/2 left-5 size-5 -translate-y-1/2 text-surface-600-400"
+			aria-hidden="true"
+		/>
+		<input
+			type="search"
+			class="input rounded-full py-3 ps-13 pe-14 text-lg shadow-sm [&::-webkit-search-cancel-button]:appearance-none"
+			placeholder="Search bookmarks, #word searches tags"
+			aria-label="Search bookmarks"
+			aria-describedby="search-hint"
+			autocomplete="off"
+			spellcheck="false"
+			bind:this={input}
+			bind:value={search.text}
+			oninput={() => apply()}
+			onkeydown={onInputKeydown}
+		/>
+		{#if search.text}
+			<!-- Replaces the browser's tiny clear button, which is hidden above. -->
+			<button
+				type="button"
+				class="absolute top-1/2 right-2 btn-icon size-10 -translate-y-1/2 rounded-full hover:preset-tonal"
+				aria-label="Clear search"
+				title="Clear search (Esc)"
+				onclick={clear}
+			>
+				<Icon icon={xIcon} class="size-5" aria-hidden="true" />
+			</button>
+		{/if}
+		<span id="search-hint" class="sr-only">
+			Return opens the matching bookmarks, Shift Return opens a single match in a new tab.
+		</span>
+	</search>
+	<AddBookmarkButton parent="" name="All bookmarks" class="size-11" />
+</div>
 
 {#if blocked}
 	<div class="mb-4 card preset-tonal-warning p-3 text-sm" role="alert">

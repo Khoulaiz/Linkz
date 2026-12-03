@@ -4,6 +4,7 @@
 	import { countBookmarks, findFolder, matches } from '#lib/linkz.ts';
 	import FilteredBookmarks from '#lib/components/FilteredBookmarks.svelte';
 	import LinkCard from '#lib/components/LinkCard.svelte';
+	import AddBookmarkButton from '#lib/components/AddBookmarkButton.svelte';
 	import type { PageProps } from './$types';
 
 	let { params }: PageProps = $props();
@@ -26,9 +27,14 @@
 			<span class="badge preset-tonal-surface text-xs">
 				{countBookmarks(folder.children!).links}
 			</span>
+			{#if folder.guid}
+				<AddBookmarkButton parent={folder.guid} name={title} class="ms-auto size-8" />
+			{/if}
 		</div>
 		{#if folder.notes}
-			<p class="text-sm whitespace-pre-line text-surface-700-300">{folder.notes}</p>
+			<p class="text-sm whitespace-pre-line text-surface-700 dark:text-surface-200">
+				{folder.notes}
+			</p>
 		{/if}
 	</header>
 	{#if folder.url && matches(folder, search.terms)}

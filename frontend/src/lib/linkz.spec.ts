@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+	addFolder,
+	addLink,
+	deleteBookmark,
+	findBookmark,
 	addTag,
 	bookmarkKey,
 	countBookmarks,
@@ -402,5 +406,78 @@ describe('editBookmark', () => {
 
 		await editBookmark('b', { title: 'T', notes: '', url: 'https://x' }, fetchFn as typeof fetch);
 		expect(body).toEqual({ title: 'T', notes: '', url: 'https://x' });
+	});
+});
+
+describe('addFolder', () => {
+	it('posts parent, title and notes and returns the changed file', async () => {
+		let request: Request | undefined;
+		const file = { bookmarks: [{ guid: 'f', title: 'New', children: [] }] };
+		const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+			request = new Request(new URL(String(input), 'http://x'), init);
+			return Response.json(file);
+		};
+
+		await expect(
+			addFolder('p', { title: 'New', notes: '' }, fetchFn as typeof fetch)
+		).resolves.toEqual(file);
+		expect(new URL(request!.url).pathname).toBe('/folders');
+		expect(await request?.json()).toEqual({ parent: 'p', title: 'New', notes: '' });
+	});
+
+	it('fails with the server error', async () => {
+		const fetchFn = async () => Response.json({ error: 'not a folder' }, { status: 409 });
+
+		await expect(addFolder('b', { title: '', notes: '' }, fetchFn as typeof fetch)).rejects.toThrow(
+			'not a folder'
+		);
+	});
+});
+
+describe('addLink', () => {
+	it('posts parent, title, url and notes', async () => {
+		let request: Request | undefined;
+		const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+			request = new Request(new URL(String(input), 'http://x'), init);
+			return Response.json({ bookmarks: [] });
+		};
+
+		await addLink('p', { title: 'T', url: 'https://x', notes: '' }, fetchFn as typeof fetch);
+		expect(new URL(request!.url).pathname).toBe('/bookmarks');
+		expect(await request?.json()).toEqual({ parent: 'p', title: 'T', url: 'https://x', notes: '' });
+	});
+});
+
+describe('deleteBookmark', () => {
+	it('sends DELETE and returns the changed file', async () => {
+		let request: Request | undefined;
+		const file = { bookmarks: [] };
+		const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+			request = new Request(new URL(String(input), 'http://x'), init);
+			return Response.json(file);
+		};
+
+		await expect(deleteBookmark('a/b', fetchFn as typeof fetch)).resolves.toEqual(file);
+		expect(request?.method).toBe('DELETE');
+		expect(new URL(request!.url).pathname).toBe('/bookmarks/a%2Fb');
+	});
+
+	it('fails with the server error', async () => {
+		const fetchFn = async () => Response.json({ error: 'not found' }, { status: 404 });
+
+		await expect(deleteBookmark('x', fetchFn as typeof fetch)).rejects.toThrow('not found');
+	});
+});
+
+describe('findBookmark', () => {
+	const bookmarks = [
+		{ guid: 'a', url: 'u' },
+		{ guid: 'f', children: [{ guid: 'b', url: 'v' }] }
+	];
+
+	it('finds links and folders at any depth', () => {
+		expect(findBookmark(bookmarks, 'b')).toBe(bookmarks[1].children![0]);
+		expect(findBookmark(bookmarks, 'f')).toBe(bookmarks[1]);
+		expect(findBookmark(bookmarks, 'x')).toBeUndefined();
 	});
 });

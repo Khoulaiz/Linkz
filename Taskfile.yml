@@ -16,11 +16,14 @@ tasks:
     deps: [clean, frontend:clean]
 
   build:
-    desc: Build the frontend and linkz executable into dist/
+    desc: Build the frontend and the Linkz executable into dist/
     deps: [frontend:build]
     cmds:
       - mkdir -p dist
-      - go build -o dist/linkz ./cmd/linkz
+      # Remove first: on a case-insensitive file system an old dist/linkz
+      # would keep its lowercase name.
+      - rm -f dist/linkz dist/Linkz
+      - go build -o dist/Linkz ./cmd/linkz
 
   mocks:
     desc: 'Generate Backend Mocks (mockery installation needed)'

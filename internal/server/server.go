@@ -59,6 +59,16 @@ type Bookmarks interface {
 	// bookmark with guid, saves the file and returns it as JSON. See
 	// linkz.Bookmark.Edit for the errors.
 	Edit(guid, title, notes string, url *string) ([]byte, error)
+	// AddFolder adds an empty folder to the folder with guid parent, or to
+	// the top level if parent is "", saves the file and returns it as JSON.
+	// See linkz.File.AddFolder for the errors.
+	AddFolder(parent, title, notes string) ([]byte, error)
+	// AddLink adds a bookmark like AddFolder adds a folder. See
+	// linkz.File.AddLink for the errors.
+	AddLink(parent, title, url, notes string) ([]byte, error)
+	// Delete removes the bookmark with guid, a folder with all it holds,
+	// saves the file and returns it as JSON.
+	Delete(guid string) ([]byte, error)
 }
 
 // NewHandler returns the linkz HTTP handler. bookmarks is served under
@@ -136,6 +146,47 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler
 			return
 		}
 		data, err := bookmarks.Edit(r.PathValue("guid"), body.Title, body.Notes, body.URL)
+		writeFile(w, r, data, err, logger)
+	})
+
+	// POST /folders adds an empty folder from the body {"parent": "<guid>",
+	// "title": "...", "notes": "..."}, at the top level for parent "", and
+	// responds with the changed linkz file, like GET /data.
+	mux.HandleFunc("POST /folders", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Parent string `json:"parent"`
+			Title  string `json:"title"`
+			Notes  string `json:"notes"`
+		}
+		if !readJSON(w, r, &body, logger) {
+			return
+		}
+		data, err := bookmarks.AddFolder(body.Parent, body.Title, body.Notes)
+		writeFile(w, r, data, err, logger)
+	})
+
+	// POST /bookmarks adds a bookmark from the body {"parent": "<guid>",
+	// "title": "...", "url": "...", "notes": "..."}, at the top level for
+	// parent "", and responds with the changed linkz file, like GET /data.
+	mux.HandleFunc("POST /bookmarks", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Parent string `json:"parent"`
+			Title  string `json:"title"`
+			URL    string `json:"url"`
+			Notes  string `json:"notes"`
+		}
+		if !readJSON(w, r, &body, logger) {
+			return
+		}
+		data, err := bookmarks.AddLink(body.Parent, body.Title, body.URL, body.Notes)
+		writeFile(w, r, data, err, logger)
+	})
+
+	// DELETE /bookmarks/{guid} removes a bookmark, a folder with all it
+	// holds, and responds with the changed linkz file, like GET /data.
+	// Other sites cannot send DELETE without a CORS preflight.
+	mux.HandleFunc("DELETE /bookmarks/{guid}", func(w http.ResponseWriter, r *http.Request) {
+		data, err := bookmarks.Delete(r.PathValue("guid"))
 		writeFile(w, r, data, err, logger)
 	})
 

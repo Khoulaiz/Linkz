@@ -164,6 +164,43 @@ func (s *store) Move(guid, folder string) ([]byte, error) {
 	return s.JSON(), nil
 }
 
+// AddFolder adds an empty folder with title and notes to the folder with
+// guid parent, or to the top level if parent is "", rewrites the linkz file
+// and returns it as JSON.
+func (s *store) AddFolder(parent, title, notes string) ([]byte, error) {
+	err := s.change(func(f *linkz.File) error {
+		_, err := f.AddFolder(parent, title, notes, s.now().UTC().Truncate(time.Millisecond))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.JSON(), nil
+}
+
+// AddLink adds a bookmark with title, url and notes to the folder with guid
+// parent, or to the top level if parent is "", rewrites the linkz file and
+// returns it as JSON.
+func (s *store) AddLink(parent, title, url, notes string) ([]byte, error) {
+	err := s.change(func(f *linkz.File) error {
+		_, err := f.AddLink(parent, title, url, notes, s.now().UTC().Truncate(time.Millisecond))
+		return err
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.JSON(), nil
+}
+
+// Delete removes the bookmark with guid, a folder with all it holds,
+// rewrites the linkz file and returns it as JSON.
+func (s *store) Delete(guid string) ([]byte, error) {
+	if err := s.change(func(f *linkz.File) error { return f.Delete(guid) }); err != nil {
+		return nil, err
+	}
+	return s.JSON(), nil
+}
+
 // Edit sets the title, notes and, unless url is nil, the URL of the
 // bookmark with guid, rewrites the linkz file and returns it as JSON. See
 // change for when nothing changes.

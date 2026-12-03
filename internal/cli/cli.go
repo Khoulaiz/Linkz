@@ -91,7 +91,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Command {
 	opts.port = DefaultPort
 
-	stdFS := flag.NewFlagSet("linkz", flag.ContinueOnError)
+	stdFS := flag.NewFlagSet("Linkz", flag.ContinueOnError)
 	stdFS.StringVar(&opts.configPath, "config", defaultConfigPath, "path to config file")
 	stdFS.BoolVar(&opts.showExample, "example", false, "print example linkz.json to stdout")
 	stdFS.BoolVar(&opts.showSchema, "schema", false, "print the JSON schema for linkz files to stdout")
@@ -99,9 +99,9 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 	stdFS.BoolVar(&opts.bindExtern, "bindExtern", false, "listen on all network interfaces and accept any Host header; by default only localhost is served")
 
 	return &ff.Command{
-		Name:  "linkz",
-		Usage: "linkz [FLAGS] [<ARG>]",
-		Flags: ff.NewFlagSetFrom("linkz", stdFS),
+		Name:  "Linkz",
+		Usage: "Linkz [FLAGS] [<ARG>]",
+		Flags: ff.NewFlagSetFrom("Linkz", stdFS),
 		Exec: func(ctx context.Context, posArgs []string) error {
 			if opts.showExample && opts.showSchema {
 				return ErrExampleAndSchema

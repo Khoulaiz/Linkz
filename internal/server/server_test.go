@@ -79,6 +79,39 @@ func (f *fakeBookmarks) Edit(guid, title, notes string, url *string) ([]byte, er
 	return json.Marshal(map[string]string{"title": b.Title, "notes": b.Notes, "url": b.URL})
 }
 
+func (f *fakeBookmarks) AddFolder(parent, title, notes string) ([]byte, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	file := &linkz.File{Bookmarks: []linkz.Bookmark{{GUID: "b1", URL: "u"}, {GUID: "f1", Children: []linkz.Bookmark{}}}}
+	if _, err := file.AddFolder(parent, title, notes, time.Time{}); err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]string{"parent": parent, "title": title})
+}
+
+func (f *fakeBookmarks) AddLink(parent, title, url, notes string) ([]byte, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	file := &linkz.File{Bookmarks: []linkz.Bookmark{{GUID: "b1", URL: "u"}, {GUID: "f1", Children: []linkz.Bookmark{}}}}
+	if _, err := file.AddLink(parent, title, url, notes, time.Time{}); err != nil {
+		return nil, err
+	}
+	return json.Marshal(map[string]string{"parent": parent, "url": url})
+}
+
+func (f *fakeBookmarks) Delete(guid string) ([]byte, error) {
+	if f.err != nil {
+		return nil, f.err
+	}
+	file := &linkz.File{Bookmarks: []linkz.Bookmark{{GUID: "b1", URL: "u"}}}
+	if err := file.Delete(guid); err != nil {
+		return nil, err
+	}
+	return []byte(`{"deleted":true}`), nil
+}
+
 func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
@@ -377,6 +410,103 @@ func TestEditEndpoint(t *testing.T) {
 			} else {
 				assert.Contains(t, rec.Body.String(), `"error"`)
 			}
+		})
+	}
+}
+
+func TestAddFolderEndpoint(t *testing.T) {
+	tests := []struct {
+		name        string
+		contentType string
+		body        string
+		storeErr    error
+		wantStatus  int
+		wantBody    string
+	}{
+		{name: "in folder", body: `{"parent":"f1","title":"New"}`, wantStatus: http.StatusOK, wantBody: `{"parent":"f1","title":"New"}`},
+		{name: "at top level", body: `{"parent":"","title":"New"}`, wantStatus: http.StatusOK, wantBody: `{"parent":"","title":"New"}`},
+		{name: "unknown parent", body: `{"parent":"x"}`, wantStatus: http.StatusNotFound},
+		{name: "parent is a link", body: `{"parent":"b1"}`, wantStatus: http.StatusConflict},
+		{name: "not JSON", body: `x`, wantStatus: http.StatusBadRequest},
+		{name: "form post from another site", contentType: "text/plain", body: `{"parent":""}`, wantStatus: http.StatusUnsupportedMediaType},
+		{name: "write failed", body: `{"parent":""}`, storeErr: errors.New("disk full"), wantStatus: http.StatusInternalServerError, wantBody: `{"error":"disk full"}`},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/folders", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", cmp.Or(tc.contentType, "application/json"))
+			rec := httptest.NewRecorder()
+
+			h.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantBody != "" {
+				assert.JSONEq(t, tc.wantBody, rec.Body.String())
+			} else {
+				assert.Contains(t, rec.Body.String(), `"error"`)
+			}
+		})
+	}
+}
+
+func TestAddLinkEndpoint(t *testing.T) {
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "in folder", body: `{"parent":"f1","title":"T","url":"https://x.example"}`, wantStatus: http.StatusOK, wantBody: `{"parent":"f1","url":"https://x.example"}`},
+		{name: "at top level", body: `{"parent":"","url":"https://x.example"}`, wantStatus: http.StatusOK, wantBody: `{"parent":"","url":"https://x.example"}`},
+		{name: "no url", body: `{"parent":"f1","title":"T"}`, wantStatus: http.StatusBadRequest},
+		{name: "relative url", body: `{"parent":"f1","url":"x.example"}`, wantStatus: http.StatusBadRequest},
+		{name: "unknown parent", body: `{"parent":"x","url":"https://x.example"}`, wantStatus: http.StatusNotFound},
+		{name: "parent is a link", body: `{"parent":"b1","url":"https://x.example"}`, wantStatus: http.StatusConflict},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewHandler(&fakeBookmarks{}, testUI, discardLogger())
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/bookmarks", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+
+			h.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantBody != "" {
+				assert.JSONEq(t, tc.wantBody, rec.Body.String())
+			} else {
+				assert.Contains(t, rec.Body.String(), `"error"`)
+			}
+		})
+	}
+}
+
+func TestDeleteEndpoint(t *testing.T) {
+	tests := []struct {
+		name       string
+		method     string
+		path       string
+		storeErr   error
+		wantStatus int
+	}{
+		{name: "deleted", method: http.MethodDelete, path: "/bookmarks/b1", wantStatus: http.StatusOK},
+		{name: "unknown bookmark", method: http.MethodDelete, path: "/bookmarks/x", wantStatus: http.StatusNotFound},
+		{name: "file changed on disk", method: http.MethodDelete, path: "/bookmarks/b1", storeErr: fmt.Errorf("%w: changed", ErrConflict), wantStatus: http.StatusConflict},
+		{name: "GET is not delete", method: http.MethodGet, path: "/bookmarks/b1", wantStatus: http.StatusMethodNotAllowed},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			rec := httptest.NewRecorder()
+
+			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil))
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
 		})
 	}
 }

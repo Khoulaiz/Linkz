@@ -4,6 +4,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/rs/xid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -89,6 +90,98 @@ func TestMove(t *testing.T) {
 			}
 			assert.Equal(t, tc.want, shape(f.Bookmarks))
 			assert.Equal(t, now, f.Find(tc.guid).UpdatedAt)
+		})
+	}
+}
+
+func TestAddFolder(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	newFile := func() *File {
+		return &File{Bookmarks: []Bookmark{
+			{GUID: "b1", URL: "u"},
+			{GUID: "f1", Children: []Bookmark{{GUID: "f2", Children: []Bookmark{}}}},
+		}}
+	}
+
+	t.Run("at top level", func(t *testing.T) {
+		f := newFile()
+
+		guid, err := f.AddFolder("", " New ", " notes\n", now)
+
+		require.NoError(t, err)
+		require.Len(t, f.Bookmarks, 3)
+		assert.Equal(t, Bookmark{GUID: guid, Title: "New", Notes: "notes", CreatedAt: now, UpdatedAt: now, Children: []Bookmark{}}, f.Bookmarks[2])
+		_, err = xid.FromString(guid)
+		assert.NoError(t, err, "the GUID is an xid")
+	})
+
+	t.Run("in nested folder", func(t *testing.T) {
+		f := newFile()
+
+		guid, err := f.AddFolder("f2", "Sub", "", now)
+
+		require.NoError(t, err)
+		assert.Equal(t, guid, f.Bookmarks[1].Children[0].Children[0].GUID)
+		assert.True(t, f.Find(guid).IsFolder(), "an empty folder")
+	})
+
+	for _, tc := range []struct {
+		name, parent string
+		wantErr      error
+	}{
+		{name: "unknown parent", parent: "x", wantErr: ErrBookmarkNotFound},
+		{name: "parent is a link", parent: "b1", wantErr: ErrNotAFolder},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newFile()
+
+			_, err := f.AddFolder(tc.parent, "New", "", now)
+
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, newFile(), f, "nothing changes")
+		})
+	}
+}
+
+func TestAddLink(t *testing.T) {
+	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	f := &File{Bookmarks: []Bookmark{{GUID: "f1", Children: []Bookmark{}}}}
+
+	guid, err := f.AddLink("f1", " T ", " https://x.example ", "n", now)
+
+	require.NoError(t, err)
+	assert.Equal(t, []Bookmark{{GUID: guid, Title: "T", URL: "https://x.example", Notes: "n", CreatedAt: now, UpdatedAt: now}}, f.Bookmarks[0].Children)
+
+	_, err = f.AddLink("f1", "T", "x.example", "", now)
+	require.ErrorIs(t, err, ErrInvalidURL)
+	_, err = f.AddLink("f1", "T", "", "", now)
+	require.ErrorIs(t, err, ErrInvalidURL)
+	assert.Len(t, f.Bookmarks[0].Children, 1, "a rejected link is not added")
+}
+
+func TestDelete(t *testing.T) {
+	tests := []struct {
+		name    string
+		guid    string
+		want    string
+		wantErr error
+	}{
+		{name: "link at top level", guid: "a", want: "f1(b c) f2(d f3(e)) f4()"},
+		{name: "link in folder", guid: "e", want: "a f1(b c) f2(d f3()) f4()"},
+		{name: "folder with everything in it", guid: "f2", want: "a f1(b c) f4()"},
+		{name: "last in folder leaves it empty", guid: "c", want: "a f1(b) f2(d f3(e)) f4()"},
+		{name: "unknown", guid: "x", want: "a f1(b c) f2(d f3(e)) f4()", wantErr: ErrBookmarkNotFound},
+		{name: "empty guid", guid: "", want: "a f1(b c) f2(d f3(e)) f4()", wantErr: ErrBookmarkNotFound},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			f := moveTestFile()
+
+			err := f.Delete(tc.guid)
+
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.want, shape(f.Bookmarks))
 		})
 	}
 }

@@ -5,6 +5,7 @@
 	import { resolve } from '$app/paths';
 	import Icon from '@iconify/svelte';
 	import pencilIcon from '@iconify-icons/lucide/pencil';
+	import plusIcon from '@iconify-icons/lucide/plus';
 	import { drag, editing, linkzData, moveTo } from '#lib/data.svelte.ts';
 	import { findFolder, type FolderNode } from '#lib/linkz.ts';
 
@@ -31,6 +32,15 @@
 	// All folders start expanded. Expanding is only done by the arrow (or the
 	// keyboard), so a click on a folder navigates without collapsing it.
 	let expanded = $state<string[]>(untrack(() => collection.getBranchValues()));
+
+	// Expand folders that just got their first subfolder, so a new folder shows.
+	const knownBranches = new Set(untrack(() => expanded));
+	$effect(() => {
+		const fresh = collection.getBranchValues().filter((b) => !knownBranches.has(b));
+		if (!fresh.length) return;
+		for (const b of fresh) knownBranches.add(b);
+		expanded = [...untrack(() => expanded), ...fresh];
+	});
 
 	function toggle(id: string) {
 		expanded = expanded.includes(id) ? expanded.filter((e) => e !== id) : [...expanded, id];
@@ -112,6 +122,25 @@
 	}
 </script>
 
+<!-- Buttons inside a tree row stop their events, or the tree would open the
+     folder or handle the keys. -->
+{#snippet addButton(parent: string, name: string)}
+	<button
+		type="button"
+		class="relative z-10 btn-icon size-6 shrink-0 rounded-base text-surface-600-400 hover:preset-tonal"
+		title="New folder in {name}"
+		aria-label="New folder in {name}"
+		onclick={(e) => {
+			e.stopPropagation();
+			e.preventDefault();
+			editing.create(parent, e.currentTarget);
+		}}
+		onkeydown={(e) => e.stopPropagation()}
+	>
+		<Icon icon={plusIcon} class="size-4.5 shrink-0" aria-hidden="true" />
+	</button>
+{/snippet}
+
 <!-- Rows span the whole tree and end with the same pe-2 as "All bookmarks",
      so all counts line up on the right. -->
 {#snippet label(node: FolderNode)}
@@ -119,22 +148,24 @@
 		<span class="flex items-center gap-2">
 			<!-- flex-1 pushes the edit button and the count to the right end. -->
 			<span class="min-w-0 flex-1 truncate font-semibold">{node.title}</span>
-			<!-- Stop the events, or the tree would open the folder or handle the keys. -->
 			{#if linkzData.write}
-				<button
-					type="button"
-					class="btn-icon size-6 shrink-0 rounded-base text-surface-600-400 hover:preset-tonal"
-					title="Edit {node.title}"
-					aria-label="Edit {node.title}"
-					onclick={(e) => {
-						e.stopPropagation();
-						const folder = findFolder(linkzData.file?.bookmarks ?? [], node.id);
-						if (folder) editing.open(folder, e.currentTarget);
-					}}
-					onkeydown={(e) => e.stopPropagation()}
-				>
-					<Icon icon={pencilIcon} class="size-3.5" aria-hidden="true" />
-				</button>
+				<span class="flex shrink-0 gap-0.5">
+					<button
+						type="button"
+						class="btn-icon size-6 shrink-0 rounded-base text-surface-600-400 hover:preset-tonal"
+						title="Edit {node.title}"
+						aria-label="Edit {node.title}"
+						onclick={(e) => {
+							e.stopPropagation();
+							const folder = findFolder(linkzData.file?.bookmarks ?? [], node.id);
+							if (folder) editing.open(folder, e.currentTarget);
+						}}
+						onkeydown={(e) => e.stopPropagation()}
+					>
+						<Icon icon={pencilIcon} class="size-4.5 shrink-0" aria-hidden="true" />
+					</button>
+					{@render addButton(node.id, node.title)}
+				</span>
 			{/if}
 			<span class="badge preset-tonal-surface text-xs" title="{node.count} bookmarks">
 				{node.count}
@@ -182,17 +213,26 @@
 {/snippet}
 
 <nav aria-label="Folders">
-	<a
-		href={resolve('/')}
-		class="mb-2 flex items-center gap-2 rounded-base px-2 py-1.5 font-semibold transition hover:preset-tonal {selected
+	<!-- The link covers the whole row (after:inset-0), so the + button sits
+	     beside it rather than inside it. -->
+	<div
+		class="relative mb-2 flex items-center gap-2 rounded-base px-2 py-1.5 font-semibold transition hover:preset-tonal {selected
 			? ''
 			: 'preset-tonal-primary'} {dropClass('')}"
-		aria-current={selected ? undefined : 'page'}
 		{...dropTarget('')}
 	>
-		All bookmarks
-		<span class="ml-auto badge preset-tonal-surface text-xs">{total}</span>
-	</a>
+		<a
+			href={resolve('/')}
+			class="flex-1 after:absolute after:inset-0 after:rounded-base"
+			aria-current={selected ? undefined : 'page'}
+		>
+			All bookmarks
+		</a>
+		{#if linkzData.write}
+			{@render addButton('', 'All bookmarks')}
+		{/if}
+		<span class="badge preset-tonal-surface text-xs">{total}</span>
+	</div>
 
 	<TreeView
 		{collection}
