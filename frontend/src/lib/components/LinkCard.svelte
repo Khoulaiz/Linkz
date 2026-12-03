@@ -77,6 +77,8 @@
 	const url = $derived(bookmark.url ?? '');
 	const host = $derived(hostname(url));
 	// While searching, show the whole URL so matches outside the host are visible.
+	/** tagMatches reports whether a #word search term is found in tag. */
+	const tagMatches = (tag: string) => search.terms.some((t) => t.tag && tag.search(t.re) >= 0);
 	const shownUrl = $derived(search.terms.length ? url.replace(/^https?:\/\//, '') : host);
 </script>
 
@@ -128,11 +130,14 @@
 				<li class="flex items-center">
 					<button
 						type="button"
-						class="badge h-6 preset-tonal-secondary text-xs hover:preset-filled-secondary-500"
+						class="badge h-6 text-xs hover:preset-filled-secondary-500 {tagMatches(tag)
+							? 'bg-warning-300 text-surface-950'
+							: 'preset-tonal-secondary'}"
 						title="Search for #{tag}"
 						onclick={() => search.addTag(tag)}
 					>
-						<span>#<Highlight text={tag} tag /></span>
+						<!-- A matching tag is marked as a whole, in the color of matched text. -->
+						<span>#{tag}</span>
 					</button>
 				</li>
 			{/each}
