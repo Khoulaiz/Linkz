@@ -45,6 +45,9 @@ type options struct {
 	showSchema  bool
 	port        portValue
 	bindExtern  bool
+	// password, if set, protects all endpoints with HTTP Digest auth. It is
+	// only settable from the config file, so it never shows up in ps.
+	password string
 	// linkzFile is only settable from the config file.
 	linkzFile string
 	// activeConfig is the absolute path of the config file that was read,
@@ -134,23 +137,20 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 			if err != nil {
 				return fmt.Errorf("encode linkz file: %w", err)
 			}
-			logger.Info("loaded linkz file", "path", loaded.Path, "bookmarks", len(loaded.File.Bookmarks))
-
-			status := server.Status{
-				ConfigFile:          opts.activeConfig,
-				LinkzFile:           loaded.Path,
-				LinkzFileModifiedAt: loaded.ModTime,
+			if err := writeSummary(stdout, opts.activeConfig, loaded); err != nil {
+				return err
 			}
-			return serve(ctx, uint16(opts.port), opts.bindExtern, status, data, logger)
+			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, data, logger)
 		},
 	}
 }
 
-// serve runs the web server on port until ctx is cancelled. status is served
-// under /status and data, a JSON document, under /data. Unless bindExtern is
+// serve runs the web server on port until ctx is cancelled. data, a JSON
+// document, is served under /data. Unless bindExtern is
 // set, the server listens on localhost only and rejects requests for other
-// host names; with bindExtern it listens on all interfaces.
-func serve(ctx context.Context, port uint16, bindExtern bool, status server.Status, data []byte, logger *slog.Logger) error {
+// host names; with bindExtern it listens on all interfaces. A non-empty
+// password requires HTTP Digest auth for every request.
+func serve(ctx context.Context, port uint16, bindExtern bool, password string, data []byte, logger *slog.Logger) error {
 	host := "localhost"
 	if bindExtern {
 		host = ""
@@ -165,7 +165,10 @@ func serve(ctx context.Context, port uint16, bindExtern bool, status server.Stat
 	if err != nil {
 		return fmt.Errorf("load frontend: %w", err)
 	}
-	handler := server.NewHandler(status, data, ui, logger)
+	handler := server.NewHandler(data, ui, logger)
+	if password != "" {
+		handler = server.DigestAuth(password, logger)(handler)
+	}
 	if !bindExtern {
 		handler = server.LocalhostOnly(logger)(handler)
 	}
@@ -183,6 +186,9 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 			switch name {
 			case "linkz_file":
 				opts.linkzFile = value
+				return nil
+			case "password":
+				opts.password = value
 				return nil
 			case "example", "schema":
 				return fmt.Errorf("%w: %q", ErrUnsupportedConfigOption, name)

@@ -23,25 +23,6 @@ var testUI = fstest.MapFS{
 	"_app/immutable/entry/app.js": {Data: []byte("console.log(1)")},
 }
 
-var testStatus = Status{
-	ConfigFile:          "/etc/linkz/config.toml",
-	LinkzFile:           "/data/linkz.json",
-	LinkzFileModifiedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC),
-}
-
-const testStatusJSON = `{"config_file":"/etc/linkz/config.toml","linkz_file":"/data/linkz.json","linkz_file_modified_at":"2026-01-02T03:04:05Z"}`
-
-func TestStatusWithoutConfigFile(t *testing.T) {
-	h := NewHandler(Status{LinkzFile: "/x.json", LinkzFileModifiedAt: time.Date(2026, 1, 2, 3, 4, 5, 0, time.FixedZone("", 3600))}, nil, testUI, discardLogger())
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/status", nil)
-	rec := httptest.NewRecorder()
-
-	h.ServeHTTP(rec, req)
-
-	assert.Equal(t, http.StatusOK, rec.Code)
-	assert.JSONEq(t, `{"linkz_file":"/x.json","linkz_file_modified_at":"2026-01-02T03:04:05+01:00"}`, rec.Body.String())
-}
-
 func discardLogger() *slog.Logger {
 	return slog.New(slog.DiscardHandler)
 }
@@ -56,10 +37,7 @@ func TestHandler(t *testing.T) {
 		wantBody        string
 		wantLocation    string
 	}{
-		{name: "GET status", method: http.MethodGet, path: "/status", wantStatus: http.StatusOK, wantContentType: "application/json", wantBody: testStatusJSON},
-		{name: "HEAD status", method: http.MethodHead, path: "/status", wantStatus: http.StatusOK, wantContentType: "application/json"},
-		{name: "POST status", method: http.MethodPost, path: "/status", wantStatus: http.StatusMethodNotAllowed},
-		{name: "hello is gone", method: http.MethodGet, path: "/hello", wantStatus: http.StatusNotFound},
+		{name: "status is gone", method: http.MethodGet, path: "/status", wantStatus: http.StatusNotFound},
 		{name: "GET data", method: http.MethodGet, path: "/data", wantStatus: http.StatusOK, wantContentType: "application/json", wantBody: `{"bookmarks":[]}`},
 		{name: "HEAD data", method: http.MethodHead, path: "/data", wantStatus: http.StatusOK, wantContentType: "application/json"},
 		{name: "POST data", method: http.MethodPost, path: "/data", wantStatus: http.StatusMethodNotAllowed},
@@ -76,7 +54,7 @@ func TestHandler(t *testing.T) {
 		{name: "root", method: http.MethodGet, path: "/", wantStatus: http.StatusNotFound},
 	}
 
-	h := NewHandler(testStatus, []byte(`{"bookmarks":[]}`), testUI, discardLogger())
+	h := NewHandler([]byte(`{"bookmarks":[]}`), testUI, discardLogger())
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
@@ -130,20 +108,20 @@ func waitDone(t *testing.T, done <-chan error) error {
 }
 
 func TestServeAnswersAndShutsDown(t *testing.T) {
-	url, cancel, done := startServe(t, NewHandler(testStatus, nil, testUI, discardLogger()))
+	url, cancel, done := startServe(t, NewHandler([]byte(`{"bookmarks":[]}`), testUI, discardLogger()))
 
-	resp, err := http.Get(url + "/status")
+	resp, err := http.Get(url + "/data")
 	require.NoError(t, err)
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, resp.Body.Close())
 	require.NoError(t, err)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
-	assert.JSONEq(t, testStatusJSON, string(body))
+	assert.JSONEq(t, `{"bookmarks":[]}`, string(body))
 
 	cancel()
 	require.NoError(t, waitDone(t, done))
 
-	_, err = http.Get(url + "/status")
+	_, err = http.Get(url + "/data")
 	assert.Error(t, err, "server must not accept connections after shutdown")
 }
 
@@ -196,7 +174,7 @@ func TestServeReturnsListenerError(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, ln.Close())
 
-	err = Serve(t.Context(), ln, NewHandler(Status{}, nil, testUI, discardLogger()), discardLogger())
+	err = Serve(t.Context(), ln, NewHandler(nil, testUI, discardLogger()), discardLogger())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "serve")
 }

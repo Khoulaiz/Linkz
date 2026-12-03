@@ -3,10 +3,13 @@ package cli
 import (
 	"bytes"
 	"context"
-	"encoding/json"
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"io"
+	"linkz/internal/linkz"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -347,22 +350,6 @@ func TestRunServesData(t *testing.T) {
 			assert.Equal(t, http.StatusOK, status)
 			assert.Contains(t, body, "./_app/immutable/", "frontend assets must be referenced relative to /ui/")
 
-			status, body = httpGet(t, base+"/status")
-			assert.Equal(t, http.StatusOK, status)
-			linkzPath := filepath.Join(home, tc.wantLinkz)
-			info, err := os.Stat(linkzPath)
-			require.NoError(t, err)
-			want := map[string]any{
-				"linkz_file":             linkzPath,
-				"linkz_file_modified_at": info.ModTime().Format(time.RFC3339Nano),
-			}
-			if tc.wantConfig != "" {
-				want["config_file"] = filepath.Join(home, tc.wantConfig)
-			}
-			var got map[string]any
-			require.NoError(t, json.Unmarshal([]byte(body), &got))
-			assert.Equal(t, want, got)
-
 			cancel() // simulates Ctrl-C
 			select {
 			case code := <-done:
@@ -371,8 +358,19 @@ func TestRunServesData(t *testing.T) {
 				t.Fatal("Run did not return after cancellation")
 			}
 
-			assert.Empty(t, stdout.String(), "stdout")
-			assert.Contains(t, stderr.String(), "loaded linkz file")
+			linkzPath := filepath.Join(home, tc.wantLinkz)
+			info, err := os.Stat(linkzPath)
+			require.NoError(t, err)
+			wantConfig := "(none)"
+			if tc.wantConfig != "" {
+				wantConfig = filepath.Join(home, tc.wantConfig)
+			}
+			assert.Equal(t, fmt.Sprintf(`linkz file loaded
+  Config file:  %s
+  Linkz file:   %s
+  Modified:     %s
+  Bookmarks:    1 in 0 folders
+`, wantConfig, linkzPath, info.ModTime().Format(summaryTimeLayout)), stdout.String())
 			assert.Contains(t, stderr.String(), "server listening")
 			assert.Contains(t, stderr.String(), "server stopped")
 		})
@@ -463,7 +461,7 @@ func TestRunFailsWhenPortInUse(t *testing.T) {
 	got := runCLI(t, map[string]string{"a.json": linkzJSON("x")}, "-port", strconv.Itoa(port), "~/a.json")
 
 	assert.Equal(t, 1, got.code)
-	assert.Empty(t, got.stdout)
+	assert.Contains(t, got.stdout, "linkz file loaded", "summary is printed once the file is read")
 	assert.Contains(t, got.stderr, "listen on")
 }
 
@@ -477,6 +475,7 @@ func TestRunHelp(t *testing.T) {
 				assert.Contains(t, got.stdout, want, "help output")
 			}
 			assert.NotContains(t, got.stdout, "linkz_file", "help output must not expose linkz_file as a CLI flag")
+			assert.NotContains(t, got.stdout, "password", "password must only be settable in the config file")
 			assert.Empty(t, got.stderr, "stderr")
 		})
 	}
@@ -749,4 +748,147 @@ func TestRunHostCheck(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestCountBookmarks(t *testing.T) {
+	tests := []struct {
+		name        string
+		bookmarks   []linkz.Bookmark
+		wantLinks   int
+		wantFolders int
+	}{
+		{name: "empty"},
+		{name: "flat", bookmarks: []linkz.Bookmark{{URL: "a"}, {URL: "b"}}, wantLinks: 2},
+		{
+			name: "nested folders",
+			bookmarks: []linkz.Bookmark{
+				{URL: "a"},
+				{Children: []linkz.Bookmark{{URL: "b"}, {Children: []linkz.Bookmark{{URL: "c"}}}}},
+			},
+			wantLinks:   3,
+			wantFolders: 2,
+		},
+		{name: "link with children counts as both", bookmarks: []linkz.Bookmark{{URL: "a", Children: []linkz.Bookmark{{URL: "b"}}}}, wantLinks: 2, wantFolders: 1},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			links, folders := countBookmarks(tc.bookmarks)
+
+			assert.Equal(t, tc.wantLinks, links)
+			assert.Equal(t, tc.wantFolders, folders)
+		})
+	}
+}
+
+func TestParsePassword(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		args  []string
+		want  string
+		// wantErr, if set, must be contained in the parse error.
+		wantErr string
+	}{
+		{name: "default", want: ""},
+		{name: "config", files: map[string]string{defaultConfigFile: "password = \"fromconfig\"\n"}, want: "fromconfig"},
+		{name: "no command-line flag", args: []string{"-password", "fromflag"}, wantErr: "password"},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, err := parseCLI(t, tc.files, tc.args...)
+
+			if tc.wantErr != "" {
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, opts.password)
+		})
+	}
+}
+
+func TestRunPassword(t *testing.T) {
+	tests := []struct {
+		name  string
+		files map[string]string
+		// wantAnon is the status for a request without credentials.
+		wantAnon int
+	}{
+		{name: "no password serves anyone", wantAnon: http.StatusOK},
+		{
+			name:     "password requires auth",
+			files:    map[string]string{defaultConfigFile: "password = \"s3cret\"\n"},
+			wantAnon: http.StatusUnauthorized,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			port := freePort(t)
+			files := map[string]string{"a.json": linkzJSON("x")}
+			maps.Copy(files, tc.files)
+			args := setupHome(t, files, []string{"-port", strconv.Itoa(port), "~/a.json"})
+
+			ctx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			var stdout, stderr bytes.Buffer
+			done := make(chan int, 1)
+			// Run returns once ctx is cancelled (or on a startup error).
+			go func() { done <- Run(ctx, args, &stdout, &stderr) }()
+
+			base := fmt.Sprintf("http://localhost:%d", port)
+			for _, path := range []string{"/data", "/ui/"} {
+				status, _ := httpGet(t, base+path)
+				assert.Equal(t, tc.wantAnon, status, path)
+				assert.Equal(t, http.StatusOK, digestGet(t, base, path, "read", "s3cret"), "%s with credentials", path)
+			}
+
+			cancel()
+			select {
+			case code := <-done:
+				assert.Equal(t, 0, code, "exit code (stderr: %s)", stderr.String())
+			case <-time.After(10 * time.Second):
+				t.Fatal("Run did not return after cancellation")
+			}
+		})
+	}
+}
+
+// digestGet requests base+path, answers the Digest SHA-256 challenge with
+// user and pass, and returns the final status code.
+func digestGet(t *testing.T, base, path, user, pass string) int {
+	t.Helper()
+
+	do := func(auth string) *http.Response {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+path, nil)
+		require.NoError(t, err)
+		if auth != "" {
+			req.Header.Set("Authorization", auth)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		require.NoError(t, resp.Body.Close())
+		return resp
+	}
+	hexSHA := func(s string) string {
+		sum := sha256.Sum256([]byte(s))
+		return hex.EncodeToString(sum[:])
+	}
+
+	resp := do("")
+	if resp.StatusCode != http.StatusUnauthorized {
+		return resp.StatusCode
+	}
+	_, nonce, found := strings.Cut(resp.Header.Get("WWW-Authenticate"), `nonce="`)
+	require.True(t, found, "challenge without nonce")
+	nonce, _, _ = strings.Cut(nonce, `"`)
+
+	ha1 := hexSHA(user + ":Linkz:" + pass)
+	ha2 := hexSHA("GET:" + path)
+	response := hexSHA(ha1 + ":" + nonce + ":00000001:c1:auth:" + ha2)
+	return do(fmt.Sprintf(`Digest username=%q, realm="Linkz", nonce=%q, uri=%q, algorithm=SHA-256, qop=auth, nc=00000001, cnonce="c1", response=%q`,
+		user, nonce, path, response)).StatusCode
 }
