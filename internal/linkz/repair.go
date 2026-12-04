@@ -125,10 +125,12 @@ func (b *Bookmark) AddTag(tag string, now time.Time) error {
 }
 
 // Edit sets b's title, notes and, unless link is nil, its URL, all without
-// surrounding white space. It sets UpdatedAt to now if that changes b. A
-// URL must be absolute, like "https://example.com"; only a folder may have
-// none. Edit returns ErrInvalidURL and leaves b alone otherwise.
-func (b *Bookmark) Edit(title, notes string, link *string, now time.Time) error {
+// surrounding white space, and unless tags is nil, its tags, fixed like
+// Repair does and without empty ones. It sets UpdatedAt to now if that
+// changes b. A URL must be absolute, like "https://example.com"; only a
+// folder may have none. Edit returns ErrInvalidURL and leaves b alone
+// otherwise.
+func (b *Bookmark) Edit(title, notes string, link *string, tags []string, now time.Time) error {
 	title, notes = strings.TrimSpace(title), strings.TrimSpace(notes)
 	u := b.URL
 	if link != nil {
@@ -140,9 +142,14 @@ func (b *Bookmark) Edit(title, notes string, link *string, now time.Time) error 
 			return fmt.Errorf("%w: %q is not an absolute URL", ErrInvalidURL, u)
 		}
 	}
-	if b.Title == title && b.Notes == notes && b.URL == u {
+	t := b.Tags
+	if tags != nil {
+		t, _ = fixTags(tags)
+		t = slices.DeleteFunc(t, func(tag string) bool { return tag == "" })
+	}
+	if b.Title == title && b.Notes == notes && b.URL == u && slices.Equal(b.Tags, t) {
 		return nil
 	}
-	b.Title, b.Notes, b.URL, b.UpdatedAt = title, notes, u, now
+	b.Title, b.Notes, b.URL, b.Tags, b.UpdatedAt = title, notes, u, t, now
 	return nil
 }

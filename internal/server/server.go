@@ -55,17 +55,17 @@ type Bookmarks interface {
 	// or to the top level if folder is "", saves the file and returns it as
 	// JSON. See linkz.File.Move for the errors.
 	Move(guid, folder string) ([]byte, error)
-	// Edit sets the title, notes and, unless url is nil, the URL of the
-	// bookmark with guid, saves the file and returns it as JSON. See
+	// Edit sets the title, notes and, unless nil, the URL and the tags of
+	// the bookmark with guid, saves the file and returns it as JSON. See
 	// linkz.Bookmark.Edit for the errors.
-	Edit(guid, title, notes string, url *string) ([]byte, error)
+	Edit(guid, title, notes string, url *string, tags []string) ([]byte, error)
 	// AddFolder adds an empty folder to the folder with guid parent, or to
 	// the top level if parent is "", saves the file and returns it as JSON.
 	// See linkz.File.AddFolder for the errors.
 	AddFolder(parent, title, notes string) ([]byte, error)
 	// AddLink adds a bookmark like AddFolder adds a folder. See
 	// linkz.File.AddLink for the errors.
-	AddLink(parent, title, url, notes string) ([]byte, error)
+	AddLink(parent, title, url, notes string, tags []string) ([]byte, error)
 	// Delete removes the bookmark with guid, a folder with all it holds,
 	// saves the file and returns it as JSON.
 	Delete(guid string) ([]byte, error)
@@ -134,18 +134,19 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler
 	})
 
 	// POST /bookmarks/{guid}/edit sets the title and notes from the body
-	// {"title": "...", "notes": "...", "url": "..."}, and the URL if "url"
-	// is there, and responds with the changed linkz file, like GET /data.
+	// {"title": "...", "notes": "...", "url": "...", "tags": ["..."]}, and
+	// the URL and the tags if they are there, and responds with the changed linkz file, like GET /data.
 	mux.HandleFunc("POST /bookmarks/{guid}/edit", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Title string  `json:"title"`
-			Notes string  `json:"notes"`
-			URL   *string `json:"url"`
+			Title string   `json:"title"`
+			Notes string   `json:"notes"`
+			URL   *string  `json:"url"`
+			Tags  []string `json:"tags"`
 		}
 		if !readJSON(w, r, &body, logger) {
 			return
 		}
-		data, err := bookmarks.Edit(r.PathValue("guid"), body.Title, body.Notes, body.URL)
+		data, err := bookmarks.Edit(r.PathValue("guid"), body.Title, body.Notes, body.URL, body.Tags)
 		writeFile(w, r, data, err, logger)
 	})
 
@@ -166,19 +167,20 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler
 	})
 
 	// POST /bookmarks adds a bookmark from the body {"parent": "<guid>",
-	// "title": "...", "url": "...", "notes": "..."}, at the top level for
+	// "title": "...", "url": "...", "notes": "...", "tags": ["..."]}, at the top level for
 	// parent "", and responds with the changed linkz file, like GET /data.
 	mux.HandleFunc("POST /bookmarks", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Parent string `json:"parent"`
-			Title  string `json:"title"`
-			URL    string `json:"url"`
-			Notes  string `json:"notes"`
+			Parent string   `json:"parent"`
+			Title  string   `json:"title"`
+			URL    string   `json:"url"`
+			Notes  string   `json:"notes"`
+			Tags   []string `json:"tags"`
 		}
 		if !readJSON(w, r, &body, logger) {
 			return
 		}
-		data, err := bookmarks.AddLink(body.Parent, body.Title, body.URL, body.Notes)
+		data, err := bookmarks.AddLink(body.Parent, body.Title, body.URL, body.Notes, body.Tags)
 		writeFile(w, r, data, err, logger)
 	})
 

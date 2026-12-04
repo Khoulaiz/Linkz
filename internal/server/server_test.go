@@ -65,7 +65,7 @@ func (f *fakeBookmarks) Move(guid, folder string) ([]byte, error) {
 	return []byte(`{"moved":true}`), nil
 }
 
-func (f *fakeBookmarks) Edit(guid, title, notes string, url *string) ([]byte, error) {
+func (f *fakeBookmarks) Edit(guid, title, notes string, url *string, tags []string) ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -73,10 +73,15 @@ func (f *fakeBookmarks) Edit(guid, title, notes string, url *string) ([]byte, er
 		return nil, linkz.ErrBookmarkNotFound
 	}
 	b := linkz.Bookmark{URL: "https://old.example"}
-	if err := b.Edit(title, notes, url, time.Now()); err != nil {
+	if err := b.Edit(title, notes, url, tags, time.Now()); err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]string{"title": b.Title, "notes": b.Notes, "url": b.URL})
+	return json.Marshal(struct {
+		Title string   `json:"title"`
+		Notes string   `json:"notes"`
+		URL   string   `json:"url"`
+		Tags  []string `json:"tags,omitempty"`
+	}{b.Title, b.Notes, b.URL, b.Tags})
 }
 
 func (f *fakeBookmarks) AddFolder(parent, title, notes string) ([]byte, error) {
@@ -90,15 +95,19 @@ func (f *fakeBookmarks) AddFolder(parent, title, notes string) ([]byte, error) {
 	return json.Marshal(map[string]string{"parent": parent, "title": title})
 }
 
-func (f *fakeBookmarks) AddLink(parent, title, url, notes string) ([]byte, error) {
+func (f *fakeBookmarks) AddLink(parent, title, url, notes string, tags []string) ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 	file := &linkz.File{Bookmarks: []linkz.Bookmark{{GUID: "b1", URL: "u"}, {GUID: "f1", Children: []linkz.Bookmark{}}}}
-	if _, err := file.AddLink(parent, title, url, notes, time.Time{}); err != nil {
+	if _, err := file.AddLink(parent, title, url, notes, tags, time.Time{}); err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]string{"parent": parent, "url": url})
+	out := map[string]any{"parent": parent, "url": url}
+	if tags != nil {
+		out["tags"] = tags
+	}
+	return json.Marshal(out)
 }
 
 func (f *fakeBookmarks) Delete(guid string) ([]byte, error) {
@@ -388,6 +397,7 @@ func TestEditEndpoint(t *testing.T) {
 		{name: "edited", path: "/bookmarks/b1/edit", body: `{"title":"T","notes":"N"}`, wantStatus: http.StatusOK, wantBody: `{"title":"T","notes":"N","url":"https://old.example"}`},
 		{name: "missing fields are empty", path: "/bookmarks/b1/edit", body: `{}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":"","url":"https://old.example"}`},
 		{name: "url edited", path: "/bookmarks/b1/edit", body: `{"url":"https://new.example"}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":"","url":"https://new.example"}`},
+		{name: "tags edited", path: "/bookmarks/b1/edit", body: `{"tags":["a b","a_b","c"]}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":"","url":"https://old.example","tags":["a_b","c"]}`},
 		{name: "invalid url", path: "/bookmarks/b1/edit", body: `{"url":"new.example"}`, wantStatus: http.StatusBadRequest},
 		{name: "unknown bookmark", path: "/bookmarks/x/edit", body: `{"title":"T"}`, wantStatus: http.StatusNotFound},
 		{name: "not JSON", path: "/bookmarks/b1/edit", body: `x`, wantStatus: http.StatusBadRequest},
@@ -460,6 +470,7 @@ func TestAddLinkEndpoint(t *testing.T) {
 	}{
 		{name: "in folder", body: `{"parent":"f1","title":"T","url":"https://x.example"}`, wantStatus: http.StatusOK, wantBody: `{"parent":"f1","url":"https://x.example"}`},
 		{name: "at top level", body: `{"parent":"","url":"https://x.example"}`, wantStatus: http.StatusOK, wantBody: `{"parent":"","url":"https://x.example"}`},
+		{name: "with tags", body: `{"parent":"f1","url":"https://x.example","tags":["a"]}`, wantStatus: http.StatusOK, wantBody: `{"parent":"f1","url":"https://x.example","tags":["a"]}`},
 		{name: "no url", body: `{"parent":"f1","title":"T"}`, wantStatus: http.StatusBadRequest},
 		{name: "relative url", body: `{"parent":"f1","url":"x.example"}`, wantStatus: http.StatusBadRequest},
 		{name: "unknown parent", body: `{"parent":"x","url":"https://x.example"}`, wantStatus: http.StatusNotFound},

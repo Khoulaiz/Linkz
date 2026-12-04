@@ -171,8 +171,10 @@ func TestEdit(t *testing.T) {
 		title  string
 		notes  string
 		link   *string
+		tags   []string
 		// want is the bookmark afterwards, without UpdatedAt.
 		wantTitle, wantNotes, wantURL string
+		wantTags                      []string
 		wantUpdated                   bool
 		wantErr                       error
 	}{
@@ -180,6 +182,9 @@ func TestEdit(t *testing.T) {
 		{name: "white space trimmed", title: "  New ", notes: "\nn\n", link: ptr(" https://new.example "), wantTitle: "New", wantNotes: "n", wantURL: "https://new.example", wantUpdated: true},
 		{name: "notes removed", title: "Old", notes: "", wantTitle: "Old", wantNotes: "", wantURL: "https://old.example", wantUpdated: true},
 		{name: "unchanged", title: "Old ", notes: "old notes", link: ptr("https://old.example"), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example"},
+		{name: "tags fixed", title: "Old", notes: "old notes", tags: []string{"a b", "", "a_b", "c"}, wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantTags: []string{"a_b", "c"}, wantUpdated: true},
+		{name: "tags unchanged", title: "Old", notes: "old notes", tags: []string{"old"}, wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantTags: []string{"old"}},
+		{name: "tags removed", title: "Old", notes: "old notes", tags: []string{}, wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantTags: []string{}, wantUpdated: true},
 		{name: "url changed", title: "Old", notes: "old notes", link: ptr("https://new.example/a?b=c"), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://new.example/a?b=c", wantUpdated: true},
 		{name: "url not absolute", title: "New", link: ptr("new.example"), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantErr: ErrInvalidURL},
 		{name: "url removed from link", title: "New", link: ptr(" "), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantErr: ErrInvalidURL},
@@ -188,17 +193,21 @@ func TestEdit(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			b := Bookmark{Title: "Old", Notes: "old notes", URL: "https://old.example"}
+			b := Bookmark{Title: "Old", Notes: "old notes", URL: "https://old.example", Tags: []string{"old"}}
 			if tc.folder {
 				b.Children = []Bookmark{}
 			}
 
-			err := b.Edit(tc.title, tc.notes, tc.link, now)
+			err := b.Edit(tc.title, tc.notes, tc.link, tc.tags, now)
 
 			require.ErrorIs(t, err, tc.wantErr)
 			assert.Equal(t, tc.wantTitle, b.Title)
 			assert.Equal(t, tc.wantNotes, b.Notes)
 			assert.Equal(t, tc.wantURL, b.URL)
+			if tc.wantTags == nil {
+				tc.wantTags = []string{"old"} // nil tags keep them
+			}
+			assert.Equal(t, tc.wantTags, b.Tags)
 			assert.Equal(t, tc.wantUpdated, b.UpdatedAt.Equal(now))
 		})
 	}

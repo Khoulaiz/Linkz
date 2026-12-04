@@ -22,6 +22,9 @@ import {
 	normalizeTag,
 	parseQuery,
 	saveTag,
+	usedTags,
+	parentGuid,
+	folderPaths,
 	type Bookmark
 } from './linkz.ts';
 
@@ -300,6 +303,23 @@ describe('links', () => {
 	});
 });
 
+describe('usedTags', () => {
+	it('returns the tags at every depth once, sorted, with their counts', () => {
+		const tree: Bookmark[] = [
+			{ url: 'https://a', tags: ['web', 'css'] },
+			{ title: 'f', tags: ['dir'], children: [{ url: 'https://b', tags: ['css', 'Apps'] }] },
+			{ url: 'https://c' }
+		];
+		expect(usedTags(tree)).toEqual([
+			['Apps', 1],
+			['css', 2],
+			['dir', 1],
+			['web', 1]
+		]);
+		expect(usedTags([])).toEqual([]);
+	});
+});
+
 describe('addTag', () => {
 	it.each<[string, string, string]>([
 		['', 'css', '#css'],
@@ -479,5 +499,28 @@ describe('findBookmark', () => {
 		expect(findBookmark(bookmarks, 'b')).toBe(bookmarks[1].children![0]);
 		expect(findBookmark(bookmarks, 'f')).toBe(bookmarks[1]);
 		expect(findBookmark(bookmarks, 'x')).toBeUndefined();
+	});
+});
+
+describe('parentGuid and folderPaths', () => {
+	const bookmarks: Bookmark[] = [
+		{ guid: 'a', url: 'u' },
+		{ guid: 'f', title: 'Job', children: [{ guid: 'g', children: [{ guid: 'b', url: 'v' }] }] },
+		{ guid: 'e', title: 'Empty', children: [] }
+	];
+
+	it('finds the folder holding a bookmark', () => {
+		expect(parentGuid(bookmarks, 'a')).toBe('');
+		expect(parentGuid(bookmarks, 'g')).toBe('f');
+		expect(parentGuid(bookmarks, 'b')).toBe('g');
+		expect(parentGuid(bookmarks, 'x')).toBeUndefined();
+	});
+
+	it('lists every folder with its path', () => {
+		expect(folderPaths(bookmarks)).toEqual([
+			{ guid: 'f', path: 'Job' },
+			{ guid: 'g', path: 'Job / Untitled folder' },
+			{ guid: 'e', path: 'Empty' }
+		]);
 	});
 });

@@ -1,5 +1,9 @@
 <script lang="ts">
-	import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
+	import { Dialog, Menu, Portal } from '@skeletonlabs/skeleton-svelte';
+	import { untrack } from 'svelte';
+	import Icon from '@iconify/svelte';
+	import xIcon from '@iconify-icons/lucide/x';
+	import chevronDownIcon from '@iconify-icons/lucide/chevron-down';
 	import { goto } from '$app/navigation';
 	import { resolve } from '$app/paths';
 	import { page } from '$app/state';
@@ -12,9 +16,13 @@
 		editBookmark,
 		findBookmark,
 		findFolder,
+		folderPaths,
 		isFolder,
+		moveBookmark,
+		parentGuid,
 		type LinkzFile
 	} from '#lib/linkz.ts';
+	import TagAdder from './TagAdder.svelte';
 
 	// The one dialog for editing a folder (title, notes) or a bookmark (also
 	// its URL), for deleting either, and for creating one in editing.parent.
@@ -36,6 +44,14 @@
 	let title = $state('');
 	let url = $state('');
 	let notes = $state('');
+	let tags = $state<string[]>([]);
+	/** location is the GUID of the folder the bookmark goes into, "" for the top level. */
+	let location = $state('');
+	/** from is the folder the bookmark is in now; undefined while creating. */
+	let from = $state<string>();
+	const folders = $derived(folderPaths(linkzData.file?.bookmarks ?? []));
+	const topLevel = 'All bookmarks (top level)';
+	const locationName = $derived(folders.find((f) => f.guid === location)?.path ?? topLevel);
 	let busy = $state(false);
 	let error = $state('');
 	/** confirming asks before deleting a folder that is not empty. */
@@ -48,6 +64,10 @@
 		title = bookmark?.title ?? '';
 		url = bookmark?.url ?? '';
 		notes = bookmark?.notes ?? '';
+		tags = [...(bookmark?.tags ?? [])];
+		const guid = bookmark?.guid;
+		from = guid && untrack(() => parentGuid(linkzData.file?.bookmarks ?? [], guid));
+		location = editing.parent ?? from ?? '';
 		error = '';
 		busy = false;
 		confirming = false;
@@ -74,11 +94,21 @@
 		const parent = editing.parent;
 		if (parent !== undefined) {
 			void run(() =>
-				folder ? addFolder(parent, { title, notes }) : addLink(parent, { title, url, notes })
+				folder
+					? addFolder(parent, { title, notes })
+					: addLink(location, { title, url, notes, tags })
 			);
 		} else if (bookmark?.guid) {
 			const guid = bookmark.guid;
-			void run(() => editBookmark(guid, showUrl ? { title, notes, url } : { title, notes }));
+			// Folders keep their tags: the dialog does not show them.
+			const fields = folder ? { title, notes } : { title, notes, tags };
+			const to = location;
+			void run(async () => {
+				const file = await editBookmark(guid, showUrl ? { ...fields, url } : fields);
+				if (folder || from === undefined || to === from) return file;
+				linkzData.file = file; // keeps the edit if the move fails
+				return moveBookmark(guid, to);
+			});
 		}
 	}
 
@@ -106,6 +136,10 @@
 	{open}
 	onOpenChange={(e) => {
 		if (!e.open) editing.close();
+	}}
+	onEscapeKeyDown={(e) => {
+		// Esc in the tag editor only cancels the new tag.
+		if (e.target instanceof Element && e.target.closest('[data-tag-editor]')) e.preventDefault();
 	}}
 	initialFocusEl={() => titleInput ?? null}
 	finalFocusEl={() => (editing.returnFocus?.isConnected ? editing.returnFocus : null)}
@@ -183,6 +217,49 @@
 								/>
 							</label>
 						{/if}
+						{#if !folder}
+							<label class="label">
+								<span class="label-text">Location</span>
+								<!-- A menu, not a native select: its list opens right under the
+								     field, at the field's width. -->
+								<Menu
+									onSelect={(e) => (location = e.value)}
+									positioning={{ placement: 'bottom-start', sameWidth: true }}
+								>
+									<Menu.Trigger
+										class="select flex items-center gap-2 ps-2.75 pe-3 text-start"
+										aria-label="Location: {locationName}"
+									>
+										<span class="min-w-0 flex-1 truncate">{locationName}</span>
+										<Icon
+											icon={chevronDownIcon}
+											class="size-4 shrink-0 text-surface-600-400"
+											aria-hidden="true"
+										/>
+									</Menu.Trigger>
+									<!-- z-[60]: above the dialog. -->
+									<Portal>
+										<Menu.Positioner class="z-[60]">
+											<Menu.Content
+												class="max-h-60 overflow-y-auto card bg-surface-100-900 p-1 shadow-xl"
+											>
+												{#each [{ guid: '', path: topLevel }, ...folders] as f (f.guid)}
+													<Menu.Item
+														value={f.guid}
+														class="flex cursor-pointer items-center rounded-base px-2 py-1 text-sm data-highlighted:preset-tonal {f.guid ===
+														location
+															? 'font-semibold text-primary-700-300'
+															: ''}"
+													>
+														<Menu.ItemText>{f.path}</Menu.ItemText>
+													</Menu.Item>
+												{/each}
+											</Menu.Content>
+										</Menu.Positioner>
+									</Portal>
+								</Menu>
+							</label>
+						{/if}
 						<label class="label">
 							<span class="label-text">Notes</span>
 							<textarea
@@ -192,6 +269,30 @@
 								placeholder={folder ? 'What is in this folder?' : 'What is this link about?'}
 							></textarea>
 						</label>
+						{#if !folder}
+							<div class="label">
+								<span class="label-text" id="edit-tags-label">Tags</span>
+								<ul class="flex flex-wrap items-center gap-1" aria-labelledby="edit-tags-label">
+									{#each tags as tag (tag)}
+										<li class="badge h-6 gap-0.5 preset-tonal-secondary pe-0.5 text-xs">
+											#{tag}
+											<button
+												type="button"
+												class="btn-icon size-5 rounded-base hover:preset-filled-secondary-500"
+												title="Remove #{tag}"
+												aria-label="Remove #{tag}"
+												onclick={() => (tags = tags.filter((t) => t !== tag))}
+											>
+												<Icon icon={xIcon} class="size-3.5 shrink-0" aria-hidden="true" />
+											</button>
+										</li>
+									{/each}
+									<li class="flex items-center">
+										<TagAdder {tags} onadd={(tag) => (tags = [...tags, tag])} />
+									</li>
+								</ul>
+							</div>
+						{/if}
 						{#if error}
 							<p class="card preset-tonal-error p-2 text-sm" role="alert">{error}</p>
 						{/if}
