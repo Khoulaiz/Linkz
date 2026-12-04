@@ -110,12 +110,12 @@ export function moveBookmark(
 }
 
 /**
- * editBookmark sets the title, notes and, if given, the URL of the bookmark
- * with guid and returns the changed file.
+ * editBookmark sets the title, notes and, if given, the URL and the tags of
+ * the bookmark with guid and returns the changed file.
  */
 export function editBookmark(
 	guid: string,
-	fields: { title: string; notes: string; url?: string },
+	fields: { title: string; notes: string; url?: string; tags?: string[] },
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
 	return post<LinkzFile>(bookmarkPath(guid, 'edit'), fields, fetchFn);
@@ -136,7 +136,7 @@ export function addFolder(
 /** addLink adds a bookmark to the folder with guid parent, like addFolder. */
 export function addLink(
 	parent: string,
-	fields: { title: string; url: string; notes: string },
+	fields: { title: string; url: string; notes: string; tags?: string[] },
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
 	return post<LinkzFile>('/bookmarks', { parent, ...fields }, fetchFn);
@@ -191,6 +191,26 @@ export function findBookmark(bookmarks: Bookmark[], guid: string): Bookmark | un
 		if (found) return found;
 	}
 	return undefined;
+}
+
+/** parentGuid returns the GUID of the folder holding guid, "" at the top level, or undefined if there is no such bookmark. */
+export function parentGuid(bookmarks: Bookmark[], guid: string, parent = ''): string | undefined {
+	for (const b of bookmarks) {
+		if (b.guid === guid) return parent;
+		if (!b.children || !b.guid) continue;
+		const found = parentGuid(b.children, guid, b.guid);
+		if (found !== undefined) return found;
+	}
+	return undefined;
+}
+
+/** folderPaths lists the folders with a GUID at every depth, in file order, each with its path of titles. */
+export function folderPaths(bookmarks: Bookmark[], prefix = ''): { guid: string; path: string }[] {
+	return bookmarks.flatMap((b) => {
+		if (!isFolder(b) || !b.guid) return [];
+		const path = prefix + (b.title || 'Untitled folder');
+		return [{ guid: b.guid, path }, ...folderPaths(b.children!, `${path} / `)];
+	});
 }
 
 /** findFolder returns the folder with key, at any depth, or undefined. */
@@ -290,6 +310,21 @@ export function highlight(text: string, terms: Term[], tag = false): Part[] {
 /** links returns the bookmarks with a URL, at every depth. */
 export function links(bookmarks: Bookmark[]): Bookmark[] {
 	return bookmarks.flatMap((b) => [...(b.url ? [b] : []), ...links(b.children ?? [])]);
+}
+
+/**
+ * usedTags returns the tags of bookmarks at every depth, sorted, each with
+ * the number of bookmarks and folders that have it.
+ */
+export function usedTags(bookmarks: Bookmark[]): [tag: string, count: number][] {
+	const counts = new Map<string, number>();
+	const walk = (bs: Bookmark[]) =>
+		bs.forEach((b) => {
+			new Set(b.tags).forEach((t) => counts.set(t, (counts.get(t) ?? 0) + 1));
+			walk(b.children ?? []);
+		});
+	walk(bookmarks);
+	return [...counts].sort(([a], [b]) => a.localeCompare(b));
 }
 
 /**

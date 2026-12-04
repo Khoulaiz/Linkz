@@ -4,9 +4,10 @@
 	import { AppBar } from '@skeletonlabs/skeleton-svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { countBookmarks, folderTree } from '#lib/linkz.ts';
+	import { countBookmarks, findFolder, folderTree } from '#lib/linkz.ts';
 	import { linkzData, loadOnce } from '#lib/data.svelte.ts';
 	import FolderTree from '#lib/components/FolderTree.svelte';
+	import TagList from '#lib/components/TagList.svelte';
 	import EditDialog from '#lib/components/EditDialog.svelte';
 	import SearchField from '#lib/components/SearchField.svelte';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
@@ -26,6 +27,12 @@
 	const folders = $derived(file ? folderTree(file.bookmarks) : []);
 	// The folder shown by /ui/<id>; undefined on the root route.
 	const selected = $derived(page.params.id);
+	// The bookmarks the page shows, for the tag list.
+	const shown = $derived.by(() => {
+		if (!file || !selected) return file?.bookmarks ?? [];
+		const folder = findFolder(file.bookmarks, selected);
+		return folder ? [folder] : [];
+	});
 
 	// Panels for the folder tree and the cards; main gives them its background.
 	const panel = 'rounded-container p-3';
@@ -90,6 +97,7 @@
 					aria-label="Folders"
 				>
 					<FolderTree {folders} {selected} total={counts?.links ?? 0} />
+					<TagList bookmarks={shown} />
 				</aside>
 				<div class="min-w-0">
 					<SearchField />

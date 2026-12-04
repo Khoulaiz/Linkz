@@ -1,48 +1,18 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
-	import plusIcon from '@iconify-icons/lucide/plus';
 	import pencilIcon from '@iconify-icons/lucide/pencil';
-	import { tick } from 'svelte';
 	import { drag, editing as editDialog, linkzData, search } from '#lib/data.svelte.ts';
-	import { hostname, normalizeTag, saveTag, type Bookmark } from '#lib/linkz.ts';
+	import { hostname, saveTag, type Bookmark } from '#lib/linkz.ts';
 	import Highlight from './Highlight.svelte';
+	import TagAdder from './TagAdder.svelte';
 
 	let { bookmark }: { bookmark: Bookmark } = $props();
 
-	/** editing shows the inline editor for a new tag instead of the + button. */
-	let editing = $state(false);
-	let draft = $state('');
 	let saveError = $state('');
-	let addButton = $state<HTMLButtonElement>();
-	const duplicate = $derived(bookmark.tags?.includes(draft) ?? false);
 
-	function startEditing() {
-		draft = '';
+	async function save(tag: string) {
+		if (!bookmark.guid) return;
 		saveError = '';
-		editing = true;
-	}
-
-	// White space becomes "_" while typing; the caret stays where it was.
-	function oninput(e: Event & { currentTarget: HTMLInputElement }) {
-		const el = e.currentTarget;
-		if (/\s/.test(el.value)) {
-			const caret = el.selectionStart;
-			el.value = normalizeTag(el.value);
-			el.setSelectionRange(caret, caret);
-		}
-		draft = el.value;
-	}
-
-	/** finish closes the editor and saves the draft unless it is empty or a duplicate. */
-	async function finish(refocus: boolean) {
-		if (!editing) return; // the input fires blur when it is removed
-		editing = false;
-		if (refocus) {
-			await tick();
-			addButton?.focus();
-		}
-		const tag = draft;
-		if (!tag || duplicate || !bookmark.guid) return;
 		try {
 			bookmark.tags = await saveTag(bookmark.guid, tag);
 		} catch (e) {
@@ -60,18 +30,6 @@
 		e.dataTransfer.setData('text/plain', url);
 		e.dataTransfer.effectAllowed = 'all';
 		drag.guid = bookmark.guid;
-	}
-
-	function onkeydown(e: KeyboardEvent) {
-		if (e.key === 'Enter' && !e.isComposing) {
-			e.preventDefault();
-			if (!duplicate) void finish(true);
-		} else if (e.key === 'Escape') {
-			// preventDefault also keeps the search field from clearing.
-			e.preventDefault();
-			draft = '';
-			void finish(true);
-		}
 	}
 
 	const url = $derived(bookmark.url ?? '');
@@ -143,41 +101,7 @@
 			{/each}
 			{#if bookmark.guid && linkzData.write}
 				<li class="flex items-center">
-					{#if editing}
-						<input
-							type="text"
-							class="input h-6 w-36 rounded-base px-2 text-xs {duplicate
-								? 'border-error-500 ring-error-500'
-								: ''}"
-							placeholder="new tag"
-							aria-label="New tag, Return saves, Esc cancels"
-							aria-invalid={duplicate}
-							aria-describedby={duplicate ? `dup-${bookmark.guid}` : undefined}
-							autocomplete="off"
-							spellcheck="false"
-							value={draft}
-							{oninput}
-							{onkeydown}
-							onblur={() => finish(false)}
-							{@attach (el) => el.focus()}
-						/>
-						{#if duplicate}
-							<span id="dup-{bookmark.guid}" class="ms-1 text-xs text-error-600-400">
-								already tagged
-							</span>
-						{/if}
-					{:else}
-						<button
-							type="button"
-							class="badge h-6 px-1.5 text-xs text-secondary-700-300 hover:preset-filled-secondary-500"
-							title="Add a tag"
-							aria-label="Add a tag"
-							onclick={startEditing}
-							bind:this={addButton}
-						>
-							<Icon icon={plusIcon} class="size-4.5 shrink-0" aria-hidden="true" />
-						</button>
-					{/if}
+					<TagAdder tags={bookmark.tags ?? []} onadd={save} />
 				</li>
 			{/if}
 		</ul>

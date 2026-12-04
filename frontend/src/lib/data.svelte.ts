@@ -49,6 +49,12 @@ class Search {
 		this.query = this.text;
 		this.focusField();
 	}
+
+	/** setTag replaces the search with "#tag" and applies it at once. */
+	setTag(tag: string): void {
+		this.text = this.query = `#${tag}`;
+		this.focusField();
+	}
 }
 
 /** search filters the shown bookmarks; it lasts across routes. */

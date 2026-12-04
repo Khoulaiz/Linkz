@@ -52,22 +52,22 @@ func (f *File) Move(guid, folder string, now time.Time) error {
 // surrounding white space, to the folder with guid parent, or to the top
 // level if parent is "". It returns the new folder's GUID.
 func (f *File) AddFolder(parent, title, notes string, now time.Time) (string, error) {
-	return f.add(parent, Bookmark{Children: []Bookmark{}}, title, notes, nil, now)
+	return f.add(parent, Bookmark{Children: []Bookmark{}}, title, notes, nil, nil, now)
 }
 
-// AddLink appends a new bookmark with title, url and notes, like AddFolder.
-// The URL must be absolute (see Bookmark.Edit).
-func (f *File) AddLink(parent, title, url, notes string, now time.Time) (string, error) {
-	return f.add(parent, Bookmark{}, title, notes, &url, now)
+// AddLink appends a new bookmark with title, url, notes and tags, like
+// AddFolder. The URL must be absolute (see Bookmark.Edit).
+func (f *File) AddLink(parent, title, url, notes string, tags []string, now time.Time) (string, error) {
+	return f.add(parent, Bookmark{}, title, notes, &url, tags, now)
 }
 
 // add appends b, filled in by Bookmark.Edit, to the folder parent.
-func (f *File) add(parent string, b Bookmark, title, notes string, url *string, now time.Time) (string, error) {
+func (f *File) add(parent string, b Bookmark, title, notes string, url *string, tags []string, now time.Time) (string, error) {
 	target, err := f.folder(parent)
 	if err != nil {
 		return "", err
 	}
-	if err := b.Edit(title, notes, url, now); err != nil {
+	if err := b.Edit(title, notes, url, tags, now); err != nil {
 		return "", err
 	}
 	b.GUID, b.CreatedAt, b.UpdatedAt = xid.New().String(), now, now
