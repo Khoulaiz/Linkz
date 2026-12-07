@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  LaunchAgent that starts Linkz when you log in. Linkz reads everything from
+  its config file, ~/.config/linkz/config.toml (see "Linkz -exampleConfig");
+  set at least linkz_file there.
+
+  install.sh and restart.sh in this directory do the first and the last step.
+
+  Install:
+    cp io.github.khoulaiz.linkz.plist ~/Library/LaunchAgents/
+    launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.khoulaiz.linkz.plist
+
+  Uninstall:
+    launchctl bootout gui/$(id -u)/io.github.khoulaiz.linkz
+    rm ~/Library/LaunchAgents/io.github.khoulaiz.linkz.plist
+
+  Restart, e.g. after a new build:
+    launchctl kickstart -k gui/$(id -u)/io.github.khoulaiz.linkz
+
+  launchd does not expand "~" or $HOME in paths, so a shell starts Linkz.
+  Output and errors go to ~/Library/Logs/io.github.khoulaiz.linkz.log.
+-->
+<plist version="1.0">
+<dict>
+	<key>Label</key>
+	<string>io.github.khoulaiz.linkz</string>
+
+	<key>ProgramArguments</key>
+	<array>
+		<string>/bin/sh</string>
+		<string>-c</string>
+		<string>exec "$HOME/bin/Linkz" &gt;&gt; "$HOME/Library/Logs/io.github.khoulaiz.linkz.log" 2&gt;&amp;1</string>
+	</array>
+
+	<!-- Start at login. -->
+	<key>RunAtLoad</key>
+	<true/>
+
+	<!-- Not restarted when it stops: a config error would restart it forever. -->
+	<key>KeepAlive</key>
+	<false/>
+</dict>
+</plist>
