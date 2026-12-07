@@ -1,0 +1,37 @@
+# Example config file for Linkz.
+#
+# Linkz reads ~/.config/linkz/config.toml, or the file given with -config.
+# Every setting is optional; remove the leading "#" to use one.
+# Flags given on the command line win over settings in this file.
+
+# linkz_file is the bookmarks file to serve when no file is given on the
+# command line. Relative paths are relative to the working directory; a
+# leading "~" stands for your home directory.
+# linkz_file = "~/bookmarks/linkz.json"
+
+# linkz_password encrypts the linkz file on disk with AES-256.
+# A plain linkz file is read as usual and then rewritten encrypted; every
+# later change is saved encrypted too. Linkz refuses to start if the password
+# does not open an encrypted file, or if the file is encrypted and no
+# linkz_password is set. "Linkz -decrypt" prints the decrypted file.
+# A lost password cannot be recovered: keep it safe.
+# linkz_password = "a long passphrase"
+
+# port is the TCP port of the web server (1-65535). Default: 8888.
+# The -port flag overrides it.
+# port = 8888
+
+# bindExtern makes Linkz listen on all network interfaces and accept any
+# host name. By default it only serves localhost, so other machines cannot
+# reach it. Turn this on only together with a password.
+# bindExtern = false
+
+# password protects everything, reading included, with HTTP Digest auth.
+# The browser asks for it with the user name "read". Leave it unset to let
+# anyone who reaches the server read the bookmarks.
+# password = "change-me"
+
+# write_password protects every change to the bookmarks (add, edit, move,
+# delete, tag). The browser asks for it with the user name "write", which
+# may also read. Leave it unset to let everyone who may read also write.
+# write_password = "change-me-too"

@@ -15,6 +15,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -23,8 +24,10 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"linkz/internal/example"
 	"linkz/internal/linkz"
 	"linkz/internal/server"
+	"linkz/internal/vault"
 )
 
 // defaultConfigFile is the default config location relative to HOME.
@@ -184,13 +187,39 @@ func TestRun(t *testing.T) {
 		},
 		{
 			name:       "example and schema cannot be combined",
-			args:       []string{"-example", "-schema"},
+			args:       []string{"-exampleLinkz", "-schema"},
 			wantCode:   1,
 			wantStderr: "cannot be used together",
 		},
 		{
+			name:       "both examples cannot be combined",
+			args:       []string{"-exampleLinkz", "-exampleConfig"},
+			wantCode:   1,
+			wantStderr: "cannot be used together",
+		},
+		{
+			name:       "decrypt and schema cannot be combined",
+			args:       []string{"-decrypt", "-schema"},
+			wantCode:   1,
+			wantStderr: "cannot be used together",
+		},
+		{
+			name:       "decrypt is rejected in config file",
+			files:      map[string]string{defaultConfigFile: "decrypt = true\n"},
+			args:       []string{"world"},
+			wantCode:   1,
+			wantStderr: "not supported",
+		},
+		{
 			name:       "example is rejected in config file",
-			files:      map[string]string{defaultConfigFile: "example = true\n"},
+			files:      map[string]string{defaultConfigFile: "exampleLinkz = true\n"},
+			args:       []string{"world"},
+			wantCode:   1,
+			wantStderr: "not supported",
+		},
+		{
+			name:       "example config is rejected in config file",
+			files:      map[string]string{defaultConfigFile: "exampleConfig = true\n"},
 			args:       []string{"world"},
 			wantCode:   1,
 			wantStderr: "not supported",
@@ -376,6 +405,7 @@ func TestRunServesData(t *testing.T) {
   Config file:  %s
   Linkz file:   %s
   Modified:     %s
+  Encrypted:    no
   Bookmarks:    1 in 0 folders
 
   ➜  Web UI:  http://localhost:%d/ui/
@@ -481,7 +511,7 @@ func TestRunHelp(t *testing.T) {
 			got := runCLI(t, nil, flagArg)
 
 			require.Equal(t, 0, got.code, "exit code (stderr: %s)", got.stderr)
-			for _, want := range []string{"linkz", "config", defaultConfigPath, "example", "schema", "port", "8888"} {
+			for _, want := range []string{"linkz", "config", defaultConfigPath, "exampleLinkz", "exampleConfig", "schema", "port", "8888"} {
 				assert.Contains(t, got.stdout, want, "help output")
 			}
 			assert.NotContains(t, got.stdout, "linkz_file", "help output must not expose linkz_file as a CLI flag")
@@ -496,8 +526,9 @@ func TestRunPrintsEmbeddedFiles(t *testing.T) {
 		flag string
 		file string
 	}{
-		{flag: "-example", file: filepath.Join("..", "example", "linkz.json")},
-		{flag: "--example", file: filepath.Join("..", "example", "linkz.json")},
+		{flag: "-exampleLinkz", file: filepath.Join("..", "example", "linkz.json")},
+		{flag: "--exampleLinkz", file: filepath.Join("..", "example", "linkz.json")},
+		{flag: "-exampleConfig", file: filepath.Join("..", "example", "config.toml")},
 		{flag: "-schema", file: filepath.Join("..", "schema", "linkz_file.json")},
 		{flag: "--schema", file: filepath.Join("..", "schema", "linkz_file.json")},
 	}
@@ -922,7 +953,7 @@ func TestLoadLinkzFileRepairs(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(original), 0o600))
 	before := time.Now().UTC().Add(-time.Second)
 
-	loaded, err := loadLinkzFile(path)
+	loaded, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
 	assert.Equal(t, 1, loaded.Repaired)
 
@@ -945,7 +976,7 @@ func TestLoadLinkzFileRepairs(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "permissions are kept")
 	assert.Equal(t, info.ModTime(), loaded.ModTime)
 
-	again, err := loadLinkzFile(path)
+	again, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
 	assert.Equal(t, 0, again.Repaired)
 	after, err := os.ReadFile(path)
@@ -968,7 +999,7 @@ func TestLoadLinkzFileRepairsThroughSymlink(t *testing.T) {
 	require.NoError(t, os.WriteFile(target, []byte(`{"bookmarks":[{"url":"https://a.example"}]}`), 0o644))
 	require.NoError(t, os.Symlink(target, link))
 
-	loaded, err := loadLinkzFile(link)
+	loaded, err := loadLinkzFile(link, "")
 	require.NoError(t, err)
 	assert.Equal(t, 1, loaded.Repaired)
 
@@ -995,7 +1026,7 @@ func TestLoadLinkzFileServesRepairsWhenFileIsReadOnly(t *testing.T) {
 	require.NoError(t, os.Chmod(dir, 0o555))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o755) })
 
-	loaded, err := loadLinkzFile(path)
+	loaded, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
 
 	assert.Equal(t, 1, loaded.Repaired)
@@ -1033,7 +1064,7 @@ func newTestStore(t *testing.T, dir string) (*store, string) {
 	path := filepath.Join(dir, "linkz.json")
 	content := `{"bookmarks":[{"guid":"` + testGUID + `","url":"https://a.example","tags":["a"],"extra":1}]}`
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-	loaded, err := loadLinkzFile(path)
+	loaded, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
 	s, err := newStore(loaded)
 	require.NoError(t, err)
@@ -1110,7 +1141,7 @@ func TestStoreMove(t *testing.T) {
 		`{"guid":"aaaaaaaaaaaaaaaaaaa0","url":"https://a.example"},` +
 		`{"guid":"bbbbbbbbbbbbbbbbbbb0","title":"F","children":[{"guid":"ccccccccccccccccccc0","url":"https://c.example"}]}]}`
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-	loaded, err := loadLinkzFile(path)
+	loaded, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
 	s, err := newStore(loaded)
 	require.NoError(t, err)
@@ -1165,7 +1196,7 @@ func TestStoreEdit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "linkz.json")
 	content := `{"bookmarks":[{"guid":"` + testGUID + `","title":"Old","notes":"old","children":[]}]}`
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
-	loaded, err := loadLinkzFile(path)
+	loaded, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
 	s, err := newStore(loaded)
 	require.NoError(t, err)
@@ -1196,4 +1227,92 @@ func mustReadFile(t *testing.T, path string) []byte {
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	return data
+}
+
+// The example config must stay valid once its settings are uncommented.
+func TestExampleConfigParses(t *testing.T) {
+	setting := regexp.MustCompile(`(?m)^# (\w+ = )`)
+	config := setting.ReplaceAllString(string(example.ConfigTOML), "$1")
+	require.Len(t, setting.FindAllString(string(example.ConfigTOML), -1), 6, "settings in the example")
+
+	got := runCLI(t, map[string]string{defaultConfigFile: config}, "-schema")
+
+	assert.Equal(t, 0, got.code, "exit code (stderr: %s)", got.stderr)
+}
+
+func TestLoadLinkzFileEncrypts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	plain := linkzJSON("x")
+	require.NoError(t, os.WriteFile(path, []byte(plain), 0o600))
+
+	loaded, err := loadLinkzFile(path, "secret")
+	require.NoError(t, err)
+	require.NoError(t, loaded.RewriteErr)
+	assert.True(t, loaded.Encrypted, "a plain file is encrypted on the first read")
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.True(t, vault.IsEncrypted(data))
+	assert.NotContains(t, string(data), "example.com")
+
+	// Changes are written encrypted too.
+	s, err := newStore(loaded)
+	require.NoError(t, err)
+	_, err = s.AddTag(testGUID, "new")
+	require.NoError(t, err)
+
+	again, err := loadLinkzFile(path, "secret")
+	require.NoError(t, err)
+	assert.False(t, again.Encrypted, "an encrypted file is not rewritten")
+	assert.NotNil(t, again.Key)
+	assert.Equal(t, []string{"new"}, again.File.Find(testGUID).Tags)
+
+	var out bytes.Buffer
+	require.NoError(t, writeSummary(&out, "", loaded, "u"))
+	assert.Contains(t, out.String(), "Encrypted:    yes, encrypted now (AES-256)\n")
+	out.Reset()
+	require.NoError(t, writeSummary(&out, "", again, "u"))
+	assert.Contains(t, out.String(), "Encrypted:    yes (AES-256)\n")
+
+	_, err = loadLinkzFile(path, "wrong")
+	require.ErrorIs(t, err, vault.ErrWrongPassword)
+	assert.Contains(t, err.Error(), "linkz_password")
+	_, err = loadLinkzFile(path, "")
+	require.ErrorIs(t, err, ErrLinkzFileEncrypted)
+}
+
+func TestRunDecrypt(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	require.NoError(t, os.WriteFile(path, []byte(linkzJSON("x")), 0o600))
+	loaded, err := loadLinkzFile(path, "secret")
+	require.NoError(t, err)
+	encrypted, err := os.ReadFile(path)
+	require.NoError(t, err)
+	want, err := linkz.Encode(loaded.File)
+	require.NoError(t, err)
+
+	got := runCLI(t, map[string]string{defaultConfigFile: "linkz_password = \"secret\"\n"}, "-decrypt", path)
+
+	require.Equal(t, 0, got.code, "exit code (stderr: %s)", got.stderr)
+	assert.Equal(t, string(want), got.stdout)
+	after, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, encrypted, after, "the file stays encrypted")
+
+	got = runCLI(t, map[string]string{defaultConfigFile: "linkz_password = \"wrong\"\n"}, "-decrypt", path)
+	assert.Equal(t, 1, got.code)
+	assert.Contains(t, got.stderr, "wrong password or damaged file")
+	assert.Empty(t, got.stdout)
+}
+
+func TestRunRefusesWrongLinkzPassword(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	require.NoError(t, os.WriteFile(path, []byte(linkzJSON("x")), 0o600))
+	_, err := loadLinkzFile(path, "secret")
+	require.NoError(t, err)
+
+	got := runCLI(t, map[string]string{defaultConfigFile: "linkz_password = \"wrong\"\n"}, path)
+
+	assert.Equal(t, 1, got.code)
+	assert.Contains(t, got.stderr, "wrong password or damaged file")
+	assert.Empty(t, got.stdout)
 }

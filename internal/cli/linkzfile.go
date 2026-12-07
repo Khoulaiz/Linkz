@@ -13,6 +13,7 @@ import (
 
 	"linkz/internal/linkz"
 	"linkz/internal/server"
+	"linkz/internal/vault"
 )
 
 var (
@@ -20,6 +21,9 @@ var (
 	ErrLinkzFileNotFound = errors.New("linkz file does not exist")
 	// ErrLinkzFileNotReadable is returned when the linkz file cannot be read.
 	ErrLinkzFileNotReadable = errors.New("linkz file is not readable")
+	// ErrLinkzFileEncrypted is returned when the linkz file is encrypted but
+	// no linkz_password is set.
+	ErrLinkzFileEncrypted = errors.New("linkz file is encrypted; set linkz_password in the config file")
 )
 
 // loadedFile is a parsed linkz file together with where it came from.
@@ -36,8 +40,13 @@ type loadedFile struct {
 	Repaired int
 	// RewriteErr is why the repaired file could not be written back. File
 	// still holds the repaired bookmarks, but their new ids last only until
-	// the next start.
+	// the next start. A plain file that should be encrypted stays plain.
 	RewriteErr error
+	// Key encrypts the file whenever it is written; nil for a plain file.
+	Key *vault.Key
+	// Encrypted tells that the file was plain and has been encrypted now;
+	// it stays plain on disk if RewriteErr is set.
+	Encrypted bool
 }
 
 // loadLinkzFile reads, validates and parses the linkz file at path. path may
@@ -45,25 +54,14 @@ type loadedFile struct {
 // directory. Bookmarks that need a repair (see linkz.Repair) are fixed and the
 // file is rewritten; a failed rewrite is reported in RewriteErr, not as error,
 // so a read-only file can still be served.
-func loadLinkzFile(path string) (*loadedFile, error) {
-	resolved, err := absPath(path)
+//
+// With a password, an encrypted file is decrypted (see package vault), and a
+// plain file is read as is and rewritten encrypted. Without one, an encrypted
+// file is refused with ErrLinkzFileEncrypted.
+func loadLinkzFile(path, password string) (*loadedFile, error) {
+	resolved, info, data, key, err := readLinkzFile(path, password)
 	if err != nil {
-		return nil, fmt.Errorf("linkz file %q: %w", path, err)
-	}
-
-	info, err := os.Stat(resolved)
-	switch {
-	case errors.Is(err, iofs.ErrNotExist):
-		return nil, fmt.Errorf("%w: %s", ErrLinkzFileNotFound, resolved)
-	case err != nil:
-		return nil, fmt.Errorf("%w: %s: %w", ErrLinkzFileNotReadable, resolved, err)
-	case info.IsDir():
-		return nil, fmt.Errorf("%w: %s is a directory", ErrLinkzFileNotReadable, resolved)
-	}
-
-	data, err := os.ReadFile(resolved)
-	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %w", ErrLinkzFileNotReadable, resolved, err)
+		return nil, err
 	}
 
 	f, err := linkz.Parse(resolved, data)
@@ -71,12 +69,19 @@ func loadLinkzFile(path string) (*loadedFile, error) {
 		return nil, fmt.Errorf("parse linkz file: %w", err)
 	}
 
-	loaded := &loadedFile{Path: resolved, ModTime: info.ModTime(), Perm: info.Mode().Perm(), File: f}
+	loaded := &loadedFile{Path: resolved, ModTime: info.ModTime(), Perm: info.Mode().Perm(), File: f, Key: key}
+	// A plain file is always rewritten, to encrypt it.
+	if password != "" && key == nil {
+		if loaded.Key, err = vault.NewKey(password); err != nil {
+			return nil, fmt.Errorf("encrypt linkz file: %w", err)
+		}
+		loaded.Encrypted = true
+	}
 	loaded.Repaired = linkz.Repair(f, time.Now().UTC().Truncate(time.Millisecond))
-	if loaded.Repaired == 0 {
+	if loaded.Repaired == 0 && !loaded.Encrypted {
 		return loaded, nil
 	}
-	if err := rewriteLinkzFile(resolved, f, loaded.Perm); err != nil {
+	if err := rewriteLinkzFile(resolved, f, loaded.Perm, loaded.Key); err != nil {
 		loaded.RewriteErr = err
 		return loaded, nil
 	}
@@ -87,11 +92,50 @@ func loadLinkzFile(path string) (*loadedFile, error) {
 	return loaded, nil
 }
 
-// rewriteLinkzFile replaces the linkz file at path with f.
-func rewriteLinkzFile(path string, f *linkz.File, perm iofs.FileMode) error {
+// readLinkzFile reads the linkz file at path (see loadLinkzFile) and returns
+// its absolute path, its file info and its contents, decrypted if the file is
+// encrypted. key is the key of an encrypted file, nil for a plain one.
+func readLinkzFile(path, password string) (resolved string, info iofs.FileInfo, data []byte, key *vault.Key, err error) {
+	resolved, err = absPath(path)
+	if err != nil {
+		return "", nil, nil, nil, fmt.Errorf("linkz file %q: %w", path, err)
+	}
+
+	info, err = os.Stat(resolved)
+	switch {
+	case errors.Is(err, iofs.ErrNotExist):
+		return "", nil, nil, nil, fmt.Errorf("%w: %s", ErrLinkzFileNotFound, resolved)
+	case err != nil:
+		return "", nil, nil, nil, fmt.Errorf("%w: %s: %w", ErrLinkzFileNotReadable, resolved, err)
+	case info.IsDir():
+		return "", nil, nil, nil, fmt.Errorf("%w: %s is a directory", ErrLinkzFileNotReadable, resolved)
+	}
+
+	data, err = os.ReadFile(resolved)
+	if err != nil {
+		return "", nil, nil, nil, fmt.Errorf("%w: %s: %w", ErrLinkzFileNotReadable, resolved, err)
+	}
+	if !vault.IsEncrypted(data) {
+		return resolved, info, data, nil, nil
+	}
+	if password == "" {
+		return "", nil, nil, nil, fmt.Errorf("%w: %s", ErrLinkzFileEncrypted, resolved)
+	}
+	if data, key, err = vault.Decrypt(data, password); err != nil {
+		return "", nil, nil, nil, fmt.Errorf("decrypt linkz file %s (check linkz_password in the config file): %w", resolved, err)
+	}
+	return resolved, info, data, key, nil
+}
+
+// rewriteLinkzFile replaces the linkz file at path with f, encrypted with
+// key unless key is nil.
+func rewriteLinkzFile(path string, f *linkz.File, perm iofs.FileMode, key *vault.Key) error {
 	data, err := linkz.Encode(f)
 	if err != nil {
 		return err
+	}
+	if key != nil {
+		data = key.Encrypt(data)
 	}
 	// Write to the file a symlink points to; renaming over the link would
 	// replace it with a copy and leave the real file unchanged.
@@ -251,7 +295,7 @@ func (s *store) save(f *linkz.File) error {
 	if !info.ModTime().Equal(s.loaded.ModTime) {
 		return ErrLinkzFileChanged
 	}
-	if err := rewriteLinkzFile(s.loaded.Path, f, s.loaded.Perm); err != nil {
+	if err := rewriteLinkzFile(s.loaded.Path, f, s.loaded.Perm, s.loaded.Key); err != nil {
 		return err
 	}
 	if info, err = os.Stat(s.loaded.Path); err != nil {

@@ -27,8 +27,9 @@ import (
 const defaultConfigPath = "~/.config/linkz/config.toml"
 
 var (
-	// ErrExampleAndSchema is returned when -example and -schema are both set.
-	ErrExampleAndSchema = errors.New("-example and -schema cannot be used together")
+	// ErrPrintFlags is returned when more than one of -exampleLinkz,
+	// -exampleConfig, -schema and -decrypt is set.
+	ErrPrintFlags = errors.New("-exampleLinkz, -exampleConfig, -schema and -decrypt cannot be used together")
 	// ErrMissingArgument is returned when neither an argument nor linkz_file is given.
 	ErrMissingArgument = errors.New("missing argument: provide an argument or set linkz_file in config")
 	// ErrTooManyArguments is returned when more than one positional argument is given.
@@ -41,9 +42,12 @@ var (
 type options struct {
 	configPath  string
 	showExample bool
+	showConfig  bool
 	showSchema  bool
-	port        portValue
-	bindExtern  bool
+	// decrypt prints the linkz file, decrypted, instead of serving it.
+	decrypt    bool
+	port       portValue
+	bindExtern bool
 	// password, if set, protects all endpoints with HTTP Digest auth. It is
 	// only settable from the config file, so it never shows up in ps.
 	password string
@@ -52,13 +56,16 @@ type options struct {
 	writePassword string
 	// linkzFile is only settable from the config file.
 	linkzFile string
+	// linkzPassword, if set, encrypts the linkz file (see package vault).
+	// Like password, it is only settable from the config file.
+	linkzPassword string
 	// activeConfig is the absolute path of the config file that was read,
 	// or empty if none was. It is set by parseArgs.
 	activeConfig string
 }
 
 // Run executes the linkz CLI with the given arguments and output streams,
-// returning a process exit code. Unless -example or -schema is given, Run
+// returning a process exit code. Unless -exampleLinkz, -exampleConfig, -schema or -decrypt is given, Run
 // starts a web server and blocks until ctx is cancelled, then shuts the
 // server down gracefully. Logs are written to stderr.
 func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
@@ -93,8 +100,10 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 
 	stdFS := flag.NewFlagSet("Linkz", flag.ContinueOnError)
 	stdFS.StringVar(&opts.configPath, "config", defaultConfigPath, "path to config file")
-	stdFS.BoolVar(&opts.showExample, "example", false, "print example linkz.json to stdout")
+	stdFS.BoolVar(&opts.showExample, "exampleLinkz", false, "print example linkz.json to stdout")
+	stdFS.BoolVar(&opts.showConfig, "exampleConfig", false, "print example config.toml to stdout")
 	stdFS.BoolVar(&opts.showSchema, "schema", false, "print the JSON schema for linkz files to stdout")
+	stdFS.BoolVar(&opts.decrypt, "decrypt", false, "print the linkz file to stdout, decrypted with the key from the config file")
 	stdFS.Var(&opts.port, "port", "TCP port for the web server (1-65535); overrides port in config")
 	stdFS.BoolVar(&opts.bindExtern, "bindExtern", false, "listen on all network interfaces and accept any Host header; by default only localhost is served")
 
@@ -103,18 +112,29 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 		Usage: "Linkz [FLAGS] [<ARG>]",
 		Flags: ff.NewFlagSetFrom("Linkz", stdFS),
 		Exec: func(ctx context.Context, posArgs []string) error {
-			if opts.showExample && opts.showSchema {
-				return ErrExampleAndSchema
+			if opts.decrypt && (opts.showExample || opts.showConfig || opts.showSchema) {
+				return ErrPrintFlags
 			}
-			if opts.showExample {
-				if _, err := stdout.Write(example.LinkzJSON); err != nil {
-					return fmt.Errorf("write example: %w", err)
+			var out []byte
+			for _, p := range []struct {
+				set  bool
+				file []byte
+			}{
+				{opts.showExample, example.LinkzJSON},
+				{opts.showConfig, example.ConfigTOML},
+				{opts.showSchema, schema.LinkzFileJSON},
+			} {
+				if !p.set {
+					continue
 				}
-				return nil
+				if out != nil {
+					return ErrPrintFlags
+				}
+				out = p.file
 			}
-			if opts.showSchema {
-				if _, err := stdout.Write(schema.LinkzFileJSON); err != nil {
-					return fmt.Errorf("write schema: %w", err)
+			if out != nil {
+				if _, err := stdout.Write(out); err != nil {
+					return fmt.Errorf("write to stdout: %w", err)
 				}
 				return nil
 			}
@@ -131,7 +151,18 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 				return ErrMissingArgument
 			}
 
-			loaded, err := loadLinkzFile(target)
+			if opts.decrypt {
+				_, _, data, _, err := readLinkzFile(target, opts.linkzPassword)
+				if err != nil {
+					return err
+				}
+				if _, err := stdout.Write(data); err != nil {
+					return fmt.Errorf("write to stdout: %w", err)
+				}
+				return nil
+			}
+
+			loaded, err := loadLinkzFile(target, opts.linkzPassword)
 			if err != nil {
 				return err
 			}
@@ -199,7 +230,10 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 			case "write_password":
 				opts.writePassword = value
 				return nil
-			case "example", "schema":
+			case "linkz_password":
+				opts.linkzPassword = value
+				return nil
+			case "exampleLinkz", "exampleConfig", "schema", "decrypt":
 				return fmt.Errorf("%w: %q", ErrUnsupportedConfigOption, name)
 			default:
 				return set(name, value)

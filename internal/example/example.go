@@ -1,4 +1,4 @@
-// Package example embeds the example linkz JSON file.
+// Package example embeds the example linkz JSON file and config file.
 package example
 
 import _ "embed"
@@ -7,3 +7,9 @@ import _ "embed"
 //
 //go:embed linkz.json
 var LinkzJSON []byte
+
+// ConfigTOML contains the contents of config.toml, with every setting
+// commented out.
+//
+//go:embed config.toml
+var ConfigTOML []byte

@@ -31,6 +31,15 @@ func writeSummary(w io.Writer, configFile string, loaded *loadedFile, ui string)
 		}
 		repaired = fmt.Sprintf("  Repaired:     %s (ids, tags); %s\n", plural(n, "bookmark"), result)
 	}
+	encryption := "no"
+	switch {
+	case loaded.Encrypted && loaded.RewriteErr != nil:
+		encryption = "no, could NOT write the encrypted file"
+	case loaded.Encrypted:
+		encryption = "yes, encrypted now (AES-256)"
+	case loaded.Key != nil:
+		encryption = "yes (AES-256)"
+	}
 	if isTerminal(w) {
 		ui = "\x1b[1;4;36m" + ui + "\x1b[0m" // bold, underlined, cyan
 	}
@@ -38,11 +47,12 @@ func writeSummary(w io.Writer, configFile string, loaded *loadedFile, ui string)
   Config file:  %s
   Linkz file:   %s
   Modified:     %s
+  Encrypted:    %s
   Bookmarks:    %d in %s
 %s
   ➜  Web UI:  %s
 
-`, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), links, plural(folders, "folder"), repaired, ui)
+`, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), encryption, links, plural(folders, "folder"), repaired, ui)
 	if err != nil {
 		return fmt.Errorf("write summary: %w", err)
 	}
