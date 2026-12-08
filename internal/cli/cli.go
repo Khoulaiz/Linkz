@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/peterbourgon/ff/v4"
 	"github.com/peterbourgon/ff/v4/ffhelp"
@@ -26,6 +27,10 @@ import (
 
 const defaultConfigPath = "~/.config/linkz/config.toml"
 
+// DefaultPollInterval is how often the linkz file is checked for changes
+// unless poll_interval is set.
+const DefaultPollInterval = 5 * time.Second
+
 var (
 	// ErrPrintFlags is returned when more than one of -exampleLinkz,
 	// -exampleConfig, -schema and -decrypt is set.
@@ -34,6 +39,9 @@ var (
 	ErrMissingArgument = errors.New("missing argument: provide an argument or set linkz_file in config")
 	// ErrTooManyArguments is returned when more than one positional argument is given.
 	ErrTooManyArguments = errors.New("too many arguments")
+	// ErrInvalidConfigValue is returned for a config setting with a value
+	// that cannot be used.
+	ErrInvalidConfigValue = errors.New("invalid config value")
 	// ErrUnsupportedConfigOption is returned for command-line-only options found in the config file.
 	ErrUnsupportedConfigOption = errors.New("config option is not supported")
 )
@@ -56,6 +64,9 @@ type options struct {
 	writePassword string
 	// linkzFile is only settable from the config file.
 	linkzFile string
+	// pollInterval is how often the linkz file is checked for changes made
+	// by others; 0 turns it off. Only settable from the config file.
+	pollInterval time.Duration
 	// linkzPassword, if set, encrypts the linkz file (see package vault).
 	// Like password, it is only settable from the config file.
 	linkzPassword string
@@ -97,6 +108,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 // newCommand builds the linkz command, binding its flags to opts.
 func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Command {
 	opts.port = DefaultPort
+	opts.pollInterval = DefaultPollInterval
 
 	stdFS := flag.NewFlagSet("Linkz", flag.ContinueOnError)
 	stdFS.StringVar(&opts.configPath, "config", defaultConfigPath, "path to config file")
@@ -169,13 +181,15 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 			if loaded.RewriteErr != nil {
 				logger.Warn("serving repaired bookmarks without saving them", "err", loaded.RewriteErr)
 			}
-			bookmarks, err := newStore(loaded)
+			bookmarks, err := newStore(loaded, opts.linkzPassword)
 			if err != nil {
 				return err
 			}
 			if err := writeSummary(stdout, opts.activeConfig, loaded, uiURL(uint16(opts.port))); err != nil {
 				return err
 			}
+			// Ends with ctx, when the server stops.
+			go bookmarks.Watch(ctx, opts.pollInterval, logger)
 			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, opts.writePassword, bookmarks, logger)
 		},
 	}
@@ -229,6 +243,13 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 				return nil
 			case "write_password":
 				opts.writePassword = value
+				return nil
+			case "poll_interval":
+				d, err := time.ParseDuration(value)
+				if err != nil || d < 0 {
+					return fmt.Errorf("%w: poll_interval = %q, want a duration like \"5s\" or \"0\" to turn polling off", ErrInvalidConfigValue, value)
+				}
+				opts.pollInterval = d
 				return nil
 			case "linkz_password":
 				opts.linkzPassword = value

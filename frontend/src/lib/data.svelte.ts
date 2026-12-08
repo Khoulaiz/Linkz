@@ -1,4 +1,5 @@
 // The linkz file, loaded once in the browser and shared by all routes.
+import { createToaster } from '@skeletonlabs/skeleton-svelte';
 import {
 	addTag,
 	loadAccess,
@@ -19,15 +20,47 @@ class LinkzData {
 /** linkzData is filled by loadOnce; both fields stay unset while loading. */
 export const linkzData = new LinkzData();
 
+/** toaster shows messages in the corner of the page; the layout renders it. */
+export const toaster = createToaster({ placement: 'bottom-end' });
+
 let started = false;
 
-/** loadOnce fetches /data the first time it is called. */
+function reload(): void {
+	loadLinkz()
+		.then((f) => {
+			linkzData.file = f;
+			linkzData.error = undefined;
+		})
+		.catch((e: unknown) => (linkzData.error = e instanceof Error ? e.message : String(e)));
+}
+
+/**
+ * listen follows the server's events on the linkz file (see GET /events):
+ * "reload" loads the file again, "warning" shows a toast. The browser
+ * reconnects by itself; the file is loaded again then, as it may have
+ * changed meanwhile.
+ */
+function listen(): void {
+	const events = new EventSource('/events');
+	let opened = false;
+	events.addEventListener('open', () => {
+		if (opened) reload();
+		opened = true;
+	});
+	events.addEventListener('reload', reload);
+	events.addEventListener('warning', (e) => {
+		const { message } = JSON.parse((e as MessageEvent<string>).data) as { message: string };
+		// Stays until closed: the file stays broken until someone fixes it.
+		toaster.warning({ title: 'Linkz file', description: message, duration: Infinity });
+	});
+}
+
+/** loadOnce fetches /data the first time it is called and follows changes to it. */
 export function loadOnce(): void {
 	if (started) return;
 	started = true;
-	loadLinkz()
-		.then((f) => (linkzData.file = f))
-		.catch((e: unknown) => (linkzData.error = e instanceof Error ? e.message : String(e)));
+	reload();
+	listen();
 	// Without an answer the UI stays read-only, which is safe.
 	loadAccess()
 		.then((w) => (linkzData.write = w))

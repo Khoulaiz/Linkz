@@ -30,7 +30,8 @@ export default defineConfig({
 			'/bookmarks': 'http://localhost:8888',
 			'/access': 'http://localhost:8888',
 			'/login': 'http://localhost:8888',
-			'/folders': 'http://localhost:8888'
+			'/folders': 'http://localhost:8888',
+			'/events': 'http://localhost:8888'
 		}
 	},
 	test: {

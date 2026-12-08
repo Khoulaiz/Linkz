@@ -2,10 +2,12 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	iofs "io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"sync"
@@ -32,6 +34,8 @@ type loadedFile struct {
 	Path string
 	// ModTime is the file's modification time when it was read.
 	ModTime time.Time
+	// Size is the file's size in bytes when it was read.
+	Size int64
 	// Perm holds the file's permission bits, kept when it is rewritten.
 	Perm iofs.FileMode
 	File *linkz.File
@@ -69,7 +73,7 @@ func loadLinkzFile(path, password string) (*loadedFile, error) {
 		return nil, fmt.Errorf("parse linkz file: %w", err)
 	}
 
-	loaded := &loadedFile{Path: resolved, ModTime: info.ModTime(), Perm: info.Mode().Perm(), File: f, Key: key}
+	loaded := &loadedFile{Path: resolved, ModTime: info.ModTime(), Size: info.Size(), Perm: info.Mode().Perm(), File: f, Key: key}
 	// A plain file is always rewritten, to encrypt it.
 	if password != "" && key == nil {
 		if loaded.Key, err = vault.NewKey(password); err != nil {
@@ -88,7 +92,7 @@ func loadLinkzFile(path, password string) (*loadedFile, error) {
 	if info, err = os.Stat(resolved); err != nil {
 		return nil, fmt.Errorf("rewrite repaired linkz file: %w", err)
 	}
-	loaded.ModTime = info.ModTime()
+	loaded.ModTime, loaded.Size = info.ModTime(), info.Size()
 	return loaded, nil
 }
 
@@ -151,23 +155,133 @@ func rewriteLinkzFile(path string, f *linkz.File, perm iofs.FileMode, key *vault
 
 // ErrLinkzFileChanged is returned when a change cannot be saved because the
 // linkz file was changed on disk after linkz read it.
-var ErrLinkzFileChanged = fmt.Errorf("%w: the linkz file was changed on disk; restart linkz to load it", server.ErrConflict)
+var ErrLinkzFileChanged = fmt.Errorf("%w: the linkz file was changed on disk; try again once it is reloaded", server.ErrConflict)
 
-// store is the served linkz file; changes are written back to disk. It is
-// safe for concurrent use.
-type store struct {
-	mu     sync.Mutex // guards loaded and data
-	loaded *loadedFile
-	data   []byte // loaded.File as JSON
-	now    func() time.Time
+// fileStamp is what polling compares to notice a changed file: size and
+// modification time work on every OS and on network file systems.
+type fileStamp struct {
+	size    int64
+	modTime time.Time
+	err     string // why the file could not be read; the rest is then zero
 }
 
-func newStore(loaded *loadedFile) (*store, error) {
+func stampOf(info iofs.FileInfo, err error) fileStamp {
+	if err != nil {
+		return fileStamp{err: err.Error()}
+	}
+	return fileStamp{size: info.Size(), modTime: info.ModTime()}
+}
+
+// store is the served linkz file; changes are written back to disk, and
+// changes made by others are read in by Poll. It is safe for concurrent use.
+type store struct {
+	mu       sync.Mutex // guards loaded, data and seen
+	loaded   *loadedFile
+	data     []byte // loaded.File as JSON
+	password string // linkz_password, for reloading the file
+	// seen is the file as Poll last saw it; Poll acts when it changes.
+	seen fileStamp
+	now  func() time.Time
+
+	subsMu sync.Mutex // guards subs
+	subs   map[chan server.Event]struct{}
+}
+
+func newStore(loaded *loadedFile, password string) (*store, error) {
 	data, err := jsonv2.Marshal(loaded.File)
 	if err != nil {
 		return nil, fmt.Errorf("encode linkz file: %w", err)
 	}
-	return &store{loaded: loaded, data: data, now: time.Now}, nil
+	return &store{
+		loaded:   loaded,
+		data:     data,
+		password: password,
+		seen:     fileStamp{size: loaded.Size, modTime: loaded.ModTime},
+		now:      time.Now,
+		subs:     make(map[chan server.Event]struct{}),
+	}, nil
+}
+
+// Subscribe returns a channel that gets the events Poll sends, until cancel
+// is called. A subscriber that falls behind misses events.
+func (s *store) Subscribe() (events <-chan server.Event, cancel func()) {
+	ch := make(chan server.Event, 8)
+	s.subsMu.Lock()
+	s.subs[ch] = struct{}{}
+	s.subsMu.Unlock()
+	return ch, func() {
+		s.subsMu.Lock()
+		delete(s.subs, ch)
+		s.subsMu.Unlock()
+	}
+}
+
+func (s *store) send(e server.Event) {
+	s.subsMu.Lock()
+	defer s.subsMu.Unlock()
+	for ch := range s.subs {
+		select {
+		case ch <- e:
+		default: // a slow client; it reloads on the next event
+		}
+	}
+}
+
+// Watch polls the linkz file every interval until ctx is cancelled; see
+// Poll. It does nothing if interval is not positive.
+func (s *store) Watch(ctx context.Context, interval time.Duration, logger *slog.Logger) {
+	if interval <= 0 {
+		return
+	}
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			s.Poll(logger)
+		}
+	}
+}
+
+// Poll checks whether the linkz file changed on disk since it was last read,
+// written or polled. If so, it reads the file again (see loadLinkzFile) and
+// sends server.EventReload to subscribers, or server.EventWarning if the
+// file cannot be read; the served bookmarks then stay as they were, and
+// changes are refused until the file can be read again.
+func (s *store) Poll(logger *slog.Logger) {
+	s.mu.Lock()
+	path := s.loaded.Path
+	cur := stampOf(os.Stat(path))
+	if cur == s.seen {
+		s.mu.Unlock()
+		return
+	}
+	s.seen = cur
+	// shortcut: holds mu while reading, which with linkz_password includes
+	// deriving the key (a fraction of a second); fine for one user.
+	loaded, err := loadLinkzFile(path, s.password)
+	var data []byte
+	if err == nil {
+		data, err = jsonv2.Marshal(loaded.File)
+	}
+	if err == nil {
+		s.loaded, s.data = loaded, data
+		s.seen = fileStamp{size: loaded.Size, modTime: loaded.ModTime}
+	}
+	s.mu.Unlock()
+
+	if err != nil {
+		logger.Warn("linkz file changed on disk but cannot be read", "path", path, "err", err)
+		s.send(server.Event{Type: server.EventWarning, Message: fmt.Sprintf("The linkz file was changed on disk but cannot be read; changes are not saved until it is fixed. %v", err)})
+		return
+	}
+	if loaded.RewriteErr != nil {
+		logger.Warn("serving reloaded bookmarks without saving the repairs", "err", loaded.RewriteErr)
+	}
+	logger.Info("linkz file changed on disk, reloaded", "path", path)
+	s.send(server.Event{Type: server.EventReload})
 }
 
 // JSON returns the linkz file as JSON; callers must not modify it.
@@ -292,7 +406,7 @@ func (s *store) save(f *linkz.File) error {
 	if err != nil {
 		return fmt.Errorf("save linkz file: %w", err)
 	}
-	if !info.ModTime().Equal(s.loaded.ModTime) {
+	if !info.ModTime().Equal(s.loaded.ModTime) || info.Size() != s.loaded.Size {
 		return ErrLinkzFileChanged
 	}
 	if err := rewriteLinkzFile(s.loaded.Path, f, s.loaded.Perm, s.loaded.Key); err != nil {
@@ -301,7 +415,8 @@ func (s *store) save(f *linkz.File) error {
 	if info, err = os.Stat(s.loaded.Path); err != nil {
 		return fmt.Errorf("save linkz file: %w", err)
 	}
-	s.loaded.ModTime = info.ModTime()
+	s.loaded.ModTime, s.loaded.Size = info.ModTime(), info.Size()
+	s.seen = fileStamp{size: info.Size(), modTime: info.ModTime()}
 	s.loaded.File = f
 	s.data = data
 	return nil

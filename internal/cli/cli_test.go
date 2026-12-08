@@ -1066,7 +1066,7 @@ func newTestStore(t *testing.T, dir string) (*store, string) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	loaded, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
-	s, err := newStore(loaded)
+	s, err := newStore(loaded, "")
 	require.NoError(t, err)
 	s.now = func() time.Time { return time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC) }
 	return s, path
@@ -1143,7 +1143,7 @@ func TestStoreMove(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	loaded, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
-	s, err := newStore(loaded)
+	s, err := newStore(loaded, "")
 	require.NoError(t, err)
 
 	data, err := s.Move("aaaaaaaaaaaaaaaaaaa0", "bbbbbbbbbbbbbbbbbbb0")
@@ -1198,7 +1198,7 @@ func TestStoreEdit(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(content), 0o600))
 	loaded, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
-	s, err := newStore(loaded)
+	s, err := newStore(loaded, "")
 	require.NoError(t, err)
 
 	data, err := s.Edit(testGUID, "New title", "line 1\nline 2", nil, nil)
@@ -1233,7 +1233,7 @@ func mustReadFile(t *testing.T, path string) []byte {
 func TestExampleConfigParses(t *testing.T) {
 	setting := regexp.MustCompile(`(?m)^# (\w+ = )`)
 	config := setting.ReplaceAllString(string(example.ConfigTOML), "$1")
-	require.Len(t, setting.FindAllString(string(example.ConfigTOML), -1), 6, "settings in the example")
+	require.Len(t, setting.FindAllString(string(example.ConfigTOML), -1), 7, "settings in the example")
 
 	got := runCLI(t, map[string]string{defaultConfigFile: config}, "-schema")
 
@@ -1255,7 +1255,7 @@ func TestLoadLinkzFileEncrypts(t *testing.T) {
 	assert.NotContains(t, string(data), "example.com")
 
 	// Changes are written encrypted too.
-	s, err := newStore(loaded)
+	s, err := newStore(loaded, "")
 	require.NoError(t, err)
 	_, err = s.AddTag(testGUID, "new")
 	require.NoError(t, err)
@@ -1315,4 +1315,92 @@ func TestRunRefusesWrongLinkzPassword(t *testing.T) {
 	assert.Equal(t, 1, got.code)
 	assert.Contains(t, got.stderr, "wrong password or damaged file")
 	assert.Empty(t, got.stdout)
+}
+
+func TestStorePoll(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	require.NoError(t, os.WriteFile(path, []byte(linkzJSON("one")), 0o600))
+	loaded, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+	s, err := newStore(loaded, "")
+	require.NoError(t, err)
+	events, cancel := s.Subscribe()
+	defer cancel()
+	logger := slog.New(slog.DiscardHandler)
+	// next returns the event Poll sent, or "" for none.
+	next := func() server.Event {
+		select {
+		case e := <-events:
+			return e
+		default:
+			return server.Event{}
+		}
+	}
+	// write changes the file as another program would; the size changes
+	// too, so the test does not depend on the clock's resolution.
+	write := func(data string) {
+		require.NoError(t, os.WriteFile(path, []byte(data), 0o600))
+	}
+
+	s.Poll(logger)
+	assert.Equal(t, server.Event{}, next(), "an unchanged file sends nothing")
+
+	_, err = s.AddTag(testGUID, "mine")
+	require.NoError(t, err)
+	s.Poll(logger)
+	assert.Equal(t, server.Event{}, next(), "an own change sends nothing")
+
+	write("{broken")
+	s.Poll(logger)
+	e := next()
+	assert.Equal(t, server.EventWarning, e.Type)
+	assert.Contains(t, e.Message, "cannot be read")
+	assert.Contains(t, string(s.JSON()), "mine", "the old bookmarks are still served")
+	s.Poll(logger)
+	assert.Equal(t, server.Event{}, next(), "a broken file is reported once")
+	_, err = s.AddTag(testGUID, "lost")
+	require.ErrorIs(t, err, ErrLinkzFileChanged, "no change overwrites the edited file")
+
+	write(linkzJSON("two, edited elsewhere"))
+	s.Poll(logger)
+	assert.Equal(t, server.Event{Type: server.EventReload}, next())
+	assert.Contains(t, string(s.JSON()), "two, edited elsewhere")
+	_, err = s.AddTag(testGUID, "again")
+	require.NoError(t, err, "changes are saved again")
+
+	require.NoError(t, os.Remove(path))
+	s.Poll(logger)
+	assert.Equal(t, server.EventWarning, next().Type, "a removed file is reported")
+}
+
+func TestPollIntervalConfig(t *testing.T) {
+	tests := []struct {
+		config  string
+		want    time.Duration
+		wantErr bool
+	}{
+		{config: "", want: DefaultPollInterval},
+		{config: `poll_interval = "1m"`, want: time.Minute},
+		{config: `poll_interval = "0"`, want: 0},
+		{config: `poll_interval = "5"`, wantErr: true},
+		{config: `poll_interval = "-1s"`, wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.config, func(t *testing.T) {
+			dir := t.TempDir()
+			cfg := filepath.Join(dir, "c.toml")
+			require.NoError(t, os.WriteFile(cfg, []byte(tc.config+"\n"), 0o600))
+			var opts options
+			cmd := newCommand(&opts, io.Discard, slog.New(slog.DiscardHandler))
+
+			err := parseArgs(cmd, &opts, []string{"-config", cfg})
+
+			if tc.wantErr {
+				require.ErrorIs(t, err, ErrInvalidConfigValue)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, opts.pollInterval)
+		})
+	}
 }
