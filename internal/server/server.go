@@ -44,8 +44,25 @@ const maxBodySize = 64 << 10
 // request cannot fix, such as a linkz file that changed on disk.
 var ErrConflict = errors.New("conflict")
 
+// Event tells the frontend about a change of the linkz file on disk. It is
+// sent on GET /events as a server-sent event named Type, with the data
+// {"message": Message}.
+type Event struct {
+	Type    string
+	Message string
+}
+
+const (
+	// EventReload asks the frontend to load /data again.
+	EventReload = "reload"
+	// EventWarning carries a message the frontend shows as a warning.
+	EventWarning = "warning"
+)
+
 // Bookmarks is the linkz file the handler serves and changes.
 type Bookmarks interface {
+	// Subscribe returns the events for the frontend until cancel is called.
+	Subscribe() (events <-chan Event, cancel func())
 	// JSON returns the linkz file as JSON.
 	JSON() []byte
 	// AddTag adds tag to the bookmark with guid, saves the file and returns
@@ -83,6 +100,43 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler
 		w.WriteHeader(http.StatusOK)
 		if _, err := w.Write(bookmarks.JSON()); err != nil {
 			logger.Error("write data response", "err", err)
+		}
+	})
+
+	// GET /events streams Events as server-sent events until the client
+	// goes away or the server shuts down.
+	mux.HandleFunc("GET /events", func(w http.ResponseWriter, r *http.Request) {
+		events, cancel := bookmarks.Subscribe()
+		defer cancel()
+		rc := http.NewResponseController(w)
+		w.Header().Set("Content-Type", "text/event-stream")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.WriteHeader(http.StatusOK)
+		// A comment line, so the browser knows the stream is open.
+		if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil {
+			return
+		}
+		if err := rc.Flush(); err != nil {
+			logger.Error("flush events", "err", err)
+			return
+		}
+		for {
+			select {
+			case <-r.Context().Done():
+				return
+			case e := <-events:
+				data, err := json.Marshal(map[string]string{"message": e.Message})
+				if err != nil {
+					logger.Error("encode event", "err", err)
+					continue
+				}
+				if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", e.Type, data); err != nil {
+					return // the client went away
+				}
+				if err := rc.Flush(); err != nil {
+					return
+				}
+			}
 		}
 	})
 
@@ -281,6 +335,9 @@ func Serve(ctx context.Context, ln net.Listener, handler http.Handler, logger *s
 		Handler:           handler,
 		ReadHeaderTimeout: readHeaderTimeout,
 		ErrorLog:          slog.NewLogLogger(logger.Handler(), slog.LevelError),
+		// Requests end with ctx, so the long-lived GET /events streams do
+		// not hold up the shutdown; the other requests do not wait on it.
+		BaseContext: func(net.Listener) context.Context { return ctx },
 	}
 
 	// Browsers open connections ahead of time and may never use them.

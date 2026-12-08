@@ -1,11 +1,11 @@
 <script lang="ts">
 	import './layout.css';
 	import favicon from '#lib/assets/favicon.svg';
-	import { AppBar } from '@skeletonlabs/skeleton-svelte';
+	import { AppBar, Toast } from '@skeletonlabs/skeleton-svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
 	import { countBookmarks, findFolder, folderTree } from '#lib/linkz.ts';
-	import { linkzData, loadOnce } from '#lib/data.svelte.ts';
+	import { linkzData, loadOnce, toaster } from '#lib/data.svelte.ts';
 	import FolderTree from '#lib/components/FolderTree.svelte';
 	import TagList from '#lib/components/TagList.svelte';
 	import EditDialog from '#lib/components/EditDialog.svelte';
@@ -109,3 +109,18 @@
 </div>
 
 <EditDialog />
+
+<Toast.Group {toaster}>
+	{#snippet children(toast)}
+		<Toast
+			{toast}
+			class="flex w-96 max-w-[calc(100vw-2rem)] items-start gap-3 card preset-filled-warning-500 p-4 shadow-xl"
+		>
+			<Toast.Message class="min-w-0 flex-1">
+				<Toast.Title class="font-semibold">{toast.title}</Toast.Title>
+				<Toast.Description class="text-sm break-words">{toast.description}</Toast.Description>
+			</Toast.Message>
+			<Toast.CloseTrigger class="btn-icon size-6 shrink-0 hover:preset-tonal" aria-label="Close" />
+		</Toast>
+	{/snippet}
+</Toast.Group>

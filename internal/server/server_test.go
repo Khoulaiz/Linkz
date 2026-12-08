@@ -1,6 +1,7 @@
 package server
 
 import (
+	"bufio"
 	"cmp"
 	"context"
 	"encoding/json"
@@ -32,8 +33,11 @@ var testUI = fstest.MapFS{
 
 // fakeBookmarks is a Bookmarks with one bookmark, guid "b1", tagged "a".
 type fakeBookmarks struct {
-	err error // returned by AddTag if set
+	err    error      // returned by AddTag if set
+	events chan Event // returned by Subscribe; nil sends nothing
 }
+
+func (f *fakeBookmarks) Subscribe() (<-chan Event, func()) { return f.events, func() {} }
 
 func (f *fakeBookmarks) JSON() []byte { return []byte(`{"bookmarks":[]}`) }
 
@@ -520,4 +524,32 @@ func TestDeleteEndpoint(t *testing.T) {
 			assert.Equal(t, tc.wantStatus, rec.Code)
 		})
 	}
+}
+
+func TestEventsStreamAndEndWithServer(t *testing.T) {
+	events := make(chan Event)
+	url, cancel, done := startServe(t, NewHandler(&fakeBookmarks{events: events}, testUI, discardLogger()))
+
+	resp, err := http.Get(url + "/events")
+	require.NoError(t, err)
+	defer resp.Body.Close()
+	assert.Equal(t, "text/event-stream", resp.Header.Get("Content-Type"))
+	r := bufio.NewReader(resp.Body)
+	line, err := r.ReadString('\n')
+	require.NoError(t, err)
+	assert.Equal(t, ": connected\n", line)
+
+	events <- Event{Type: EventWarning, Message: `bad "file"`}
+	var got strings.Builder
+	for !strings.HasSuffix(got.String(), "\n\n") {
+		line, err := r.ReadString('\n')
+		require.NoError(t, err)
+		got.WriteString(line)
+	}
+	assert.Equal(t, "\nevent: warning\ndata: {\"message\":\"bad \\\"file\\\"\"}\n\n", got.String())
+
+	start := time.Now()
+	cancel()
+	require.NoError(t, waitDone(t, done))
+	assert.Less(t, time.Since(start), ShutdownTimeout, "an open stream does not hold up the shutdown")
 }

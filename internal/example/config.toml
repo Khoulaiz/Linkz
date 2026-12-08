@@ -17,6 +17,14 @@
 # A lost password cannot be recovered: keep it safe.
 # linkz_password = "a long passphrase"
 
+# poll_interval is how often Linkz checks the linkz file for changes made by
+# other programs, by its size and modification time, which works on network
+# drives too. A changed file is read again and open browser pages reload;
+# if it cannot be read, they show a warning and changes are not saved until
+# the file is fixed. Use units like "500ms", "5s" or "1m"; "0" turns
+# checking off. Default: "5s".
+# poll_interval = "5s"
+
 # port is the TCP port of the web server (1-65535). Default: 8888.
 # The -port flag overrides it.
 # port = 8888
