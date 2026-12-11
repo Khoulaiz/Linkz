@@ -322,6 +322,23 @@ func (s *store) Move(guid, folder string) ([]byte, error) {
 	return s.JSON(), nil
 }
 
+// Pin sets whether the bookmark with guid is pinned, rewrites the linkz file
+// and returns it as JSON. Nothing is written if it does not change.
+func (s *store) Pin(guid string, pinned bool) ([]byte, error) {
+	err := s.change(func(f *linkz.File) error {
+		b := f.Find(guid)
+		if b == nil {
+			return fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, guid)
+		}
+		b.SetPinned(pinned, s.now().UTC().Truncate(time.Millisecond))
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return s.JSON(), nil
+}
+
 // AddFolder adds an empty folder with title and notes to the folder with
 // guid parent, or to the top level if parent is "", rewrites the linkz file
 // and returns it as JSON.

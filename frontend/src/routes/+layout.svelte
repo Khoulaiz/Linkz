@@ -4,10 +4,11 @@
 	import { AppBar, Toast } from '@skeletonlabs/skeleton-svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
-	import { countBookmarks, findFolder, folderTree } from '#lib/linkz.ts';
+	import { countBookmarks, findFolder, folderTree, pinnedBookmarks } from '#lib/linkz.ts';
 	import { linkzData, loadOnce, toaster } from '#lib/data.svelte.ts';
 	import FolderTree from '#lib/components/FolderTree.svelte';
 	import TagList from '#lib/components/TagList.svelte';
+	import PinnedSection from '#lib/components/PinnedSection.svelte';
 	import EditDialog from '#lib/components/EditDialog.svelte';
 	import SearchField from '#lib/components/SearchField.svelte';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
@@ -27,8 +28,11 @@
 	const folders = $derived(file ? folderTree(file.bookmarks) : []);
 	// The folder shown by /ui/<id>; undefined on the root route.
 	const selected = $derived(page.params.id);
+	const pinnedView = $derived(page.route.id === '/pinned');
+	const pinned = $derived(file ? pinnedBookmarks(file.bookmarks) : []);
 	// The bookmarks the page shows, for the tag list.
 	const shown = $derived.by(() => {
+		if (pinnedView) return pinned;
 		if (!file || !selected) return file?.bookmarks ?? [];
 		const folder = findFolder(file.bookmarks, selected);
 		return folder ? [folder] : [];
@@ -89,19 +93,31 @@
 			</div>
 		{:else if folders.length === 0}
 			<SearchField />
-			<div class={panel}>{@render children()}</div>
+			<div class={panel}>
+				{#if !pinnedView}<PinnedSection {pinned} />{/if}
+				{@render children()}
+			</div>
 		{:else}
 			<div class="grid gap-6 md:grid-cols-[16rem_1fr] lg:grid-cols-[18rem_1fr]">
 				<aside
 					class="hidden self-start md:sticky md:top-20 md:block md:max-h-[calc(100vh-6rem)] md:overflow-y-auto {panel}"
 					aria-label="Folders"
 				>
-					<FolderTree {folders} {selected} total={counts?.links ?? 0} />
+					<FolderTree
+						{folders}
+						{selected}
+						{pinnedView}
+						pinned={pinned.length}
+						total={counts?.links ?? 0}
+					/>
 					<TagList bookmarks={shown} />
 				</aside>
 				<div class="min-w-0">
 					<SearchField />
-					<div class={panel}>{@render children()}</div>
+					<div class={panel}>
+						{#if !pinnedView}<PinnedSection {pinned} />{/if}
+						{@render children()}
+					</div>
 				</div>
 			</div>
 		{/if}

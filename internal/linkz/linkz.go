@@ -46,6 +46,7 @@ type Bookmark struct {
 	URL       string     `json:"url,omitempty"`
 	Notes     string     `json:"notes,omitempty"`
 	Tags      []string   `json:"tags,omitempty"`
+	Pinned    bool       `json:"pinned,omitzero"`
 	CreatedAt time.Time  `json:"created_at,omitzero"`
 	UpdatedAt time.Time  `json:"updated_at,omitzero"`
 	Children  []Bookmark `json:"children,omitzero"` // omitzero keeps an empty folder's []

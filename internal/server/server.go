@@ -72,6 +72,9 @@ type Bookmarks interface {
 	// or to the top level if folder is "", saves the file and returns it as
 	// JSON. See linkz.File.Move for the errors.
 	Move(guid, folder string) ([]byte, error)
+	// Pin sets whether the bookmark with guid is pinned, saves the file and
+	// returns it as JSON. See linkz.Bookmark.SetPinned.
+	Pin(guid string, pinned bool) ([]byte, error)
 	// Edit sets the title, notes and, unless nil, the URL and the tags of
 	// the bookmark with guid, saves the file and returns it as JSON. See
 	// linkz.Bookmark.Edit for the errors.
@@ -184,6 +187,20 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler
 			return
 		}
 		data, err := bookmarks.Move(r.PathValue("guid"), body.Folder)
+		writeFile(w, r, data, err, logger)
+	})
+
+	// POST /bookmarks/{guid}/pin pins or unpins a bookmark as the body
+	// {"pinned": true|false} says, and responds with the changed linkz file,
+	// like GET /data.
+	mux.HandleFunc("POST /bookmarks/{guid}/pin", func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			Pinned bool `json:"pinned"`
+		}
+		if !readJSON(w, r, &body, logger) {
+			return
+		}
+		data, err := bookmarks.Pin(r.PathValue("guid"), body.Pinned)
 		writeFile(w, r, data, err, logger)
 	})
 

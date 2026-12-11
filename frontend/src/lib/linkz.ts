@@ -8,6 +8,7 @@ export interface Bookmark {
 	url?: string;
 	notes?: string;
 	tags?: string[];
+	pinned?: boolean;
 	children?: Bookmark[];
 }
 
@@ -18,6 +19,17 @@ export interface LinkzFile {
 /** isFolder reports whether b groups other bookmarks; a folder may be empty. */
 export function isFolder(b: Bookmark): boolean {
 	return b.children !== undefined;
+}
+
+/**
+ * pinnedBookmarks returns the pinned links at every depth, in file order. A
+ * pinned folder with a URL of its own comes as its link, without contents.
+ */
+export function pinnedBookmarks(bookmarks: Bookmark[]): Bookmark[] {
+	return bookmarks.flatMap((b) => {
+		const self = b.pinned && b.url ? [isFolder(b) ? { ...b, children: undefined } : b] : [];
+		return isFolder(b) ? [...self, ...pinnedBookmarks(b.children!)] : self;
+	});
 }
 
 /** countBookmarks counts links (entries with a URL) and folders at every depth. */
@@ -107,6 +119,15 @@ export function moveBookmark(
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
 	return post<LinkzFile>(bookmarkPath(guid, 'move'), { folder }, fetchFn);
+}
+
+/** pinBookmark pins or unpins the bookmark with guid and returns the changed file. */
+export function pinBookmark(
+	guid: string,
+	pinned: boolean,
+	fetchFn: typeof fetch = fetch
+): Promise<LinkzFile> {
+	return post<LinkzFile>(bookmarkPath(guid, 'pin'), { pinned }, fetchFn);
 }
 
 /**

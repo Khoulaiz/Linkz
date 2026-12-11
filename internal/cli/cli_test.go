@@ -1404,3 +1404,25 @@ func TestPollIntervalConfig(t *testing.T) {
 		})
 	}
 }
+
+func TestStorePin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	require.NoError(t, os.WriteFile(path, []byte(linkzJSON("x")), 0o600))
+	loaded, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+	s, err := newStore(loaded, "")
+	require.NoError(t, err)
+	now := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+
+	_, err = s.Pin(testGUID, true)
+	require.NoError(t, err)
+
+	again, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+	b := again.File.Find(testGUID)
+	assert.True(t, b.Pinned, "written to the file")
+	assert.Equal(t, now, b.UpdatedAt)
+	_, err = s.Pin("unknown", true)
+	require.ErrorIs(t, err, linkz.ErrBookmarkNotFound)
+}

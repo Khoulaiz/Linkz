@@ -212,3 +212,20 @@ func TestEdit(t *testing.T) {
 		})
 	}
 }
+
+func TestSetPinned(t *testing.T) {
+	now := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
+	b := Bookmark{URL: "u"}
+
+	b.SetPinned(false, now)
+	assert.True(t, b.UpdatedAt.IsZero(), "no change, no new time")
+
+	b.SetPinned(true, now)
+	assert.True(t, b.Pinned)
+	assert.Equal(t, now, b.UpdatedAt)
+
+	later := now.Add(time.Hour)
+	b.SetPinned(false, later)
+	assert.False(t, b.Pinned)
+	assert.Equal(t, later, b.UpdatedAt)
+}
