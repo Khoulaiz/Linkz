@@ -26,10 +26,8 @@
 {/if}
 
 {#if shown.length}
-	<!-- Remount on each search so every folder with results is open. -->
-	{#key search.query}
-		<BookmarkTree bookmarks={shown} {path} />
-	{/key}
+	<!-- On a folder page, the page title is the h2. -->
+	<BookmarkTree bookmarks={shown} {path} level={inFolder ? 3 : 2} />
 {:else if search.terms.length}
 	<div class="flex flex-col items-center gap-2 py-16 text-center">
 		<Icon icon={searchX} class="size-12 text-surface-400-600" aria-hidden="true" />

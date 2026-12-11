@@ -124,6 +124,15 @@ func (b *Bookmark) AddTag(tag string, now time.Time) error {
 	return nil
 }
 
+// SetPinned sets whether b is pinned and, if that changes b, sets UpdatedAt
+// to now.
+func (b *Bookmark) SetPinned(pinned bool, now time.Time) {
+	if b.Pinned != pinned {
+		b.Pinned = pinned
+		b.UpdatedAt = now
+	}
+}
+
 // Edit sets b's title, notes and, unless link is nil, its URL, all without
 // surrounding white space, and unless tags is nil, its tags, fixed like
 // Repair does and without empty ones. It sets UpdatedAt to now if that

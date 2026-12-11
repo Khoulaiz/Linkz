@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+	pinnedBookmarks,
 	addFolder,
 	addLink,
 	deleteBookmark,
@@ -41,6 +42,23 @@ describe('countBookmarks', () => {
 		['empty folder counts', [{ url: 'a', children: [] }], { links: 1, folders: 1 }]
 	])('%s', (_, bookmarks, want) => {
 		expect(countBookmarks(bookmarks)).toEqual(want);
+	});
+});
+
+describe('pinnedBookmarks', () => {
+	it('finds pinned links at every depth, in file order', () => {
+		const a = { guid: 'a', url: 'https://a.example', pinned: true };
+		const b = { guid: 'b', url: 'https://b.example' };
+		const c = { guid: 'c', url: 'https://c.example', pinned: true };
+		const folderLink = { guid: 'f', url: 'https://f.example', pinned: true, children: [c] };
+		const plainFolder = { guid: 'g', pinned: true, children: [b] };
+
+		expect(pinnedBookmarks([b, folderLink, plainFolder, a])).toEqual([
+			{ ...folderLink, children: undefined },
+			c,
+			a
+		]);
+		expect(pinnedBookmarks([b])).toEqual([]);
 	});
 });
 

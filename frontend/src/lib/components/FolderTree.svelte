@@ -6,17 +6,24 @@
 	import Icon from '@iconify/svelte';
 	import pencilIcon from '@iconify-icons/lucide/pencil';
 	import plusIcon from '@iconify-icons/lucide/plus';
+	import pinIcon from '@iconify-icons/lucide/pin';
 	import { drag, editing, linkzData, moveTo } from '#lib/data.svelte.ts';
 	import { findFolder, type FolderNode } from '#lib/linkz.ts';
 
 	let {
 		folders,
 		selected,
+		pinnedView = false,
+		pinned,
 		total
 	}: {
 		folders: FolderNode[];
-		/** selected is the id of the shown folder; undefined shows all bookmarks. */
+		/** selected is the id of the shown folder; undefined shows all bookmarks or the pinned ones. */
 		selected?: string;
+		/** pinnedView tells that the Pinned page is shown. */
+		pinnedView?: boolean;
+		/** pinned is the number of pinned bookmarks. */
+		pinned: number;
 		/** total is the number of links in the whole file. */
 		total: number;
 	} = $props();
@@ -216,7 +223,8 @@
 	<!-- The link covers the whole row (after:inset-0), so the + button sits
 	     beside it rather than inside it. -->
 	<div
-		class="relative mb-2 flex items-center gap-2 rounded-base px-2 py-1.5 font-semibold transition hover:preset-tonal {selected
+		class="relative mb-1 flex items-center gap-2 rounded-base px-2 py-1.5 font-semibold transition hover:preset-tonal {selected ||
+		pinnedView
 			? ''
 			: 'preset-tonal-primary'} {dropClass('')}"
 		{...dropTarget('')}
@@ -224,7 +232,7 @@
 		<a
 			href={resolve('/')}
 			class="flex-1 after:absolute after:inset-0 after:rounded-base"
-			aria-current={selected ? undefined : 'page'}
+			aria-current={selected || pinnedView ? undefined : 'page'}
 		>
 			All bookmarks
 		</a>
@@ -232,6 +240,25 @@
 			{@render addButton('', 'All bookmarks')}
 		{/if}
 		<span class="badge preset-tonal-surface text-xs">{total}</span>
+	</div>
+	<div
+		class="relative mb-2 flex items-center gap-2 rounded-base px-2 py-1.5 font-semibold transition hover:preset-tonal {pinnedView
+			? 'preset-tonal-primary'
+			: ''}"
+	>
+		<Icon
+			icon={pinIcon}
+			class="size-4 shrink-0 text-primary-500 [&_path]:fill-current"
+			aria-hidden="true"
+		/>
+		<a
+			href={resolve('/pinned')}
+			class="flex-1 after:absolute after:inset-0 after:rounded-base"
+			aria-current={pinnedView ? 'page' : undefined}
+		>
+			Pinned
+		</a>
+		<span class="badge preset-tonal-surface text-xs">{pinned}</span>
 	</div>
 
 	<TreeView

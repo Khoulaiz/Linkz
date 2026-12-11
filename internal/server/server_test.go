@@ -69,6 +69,13 @@ func (f *fakeBookmarks) Move(guid, folder string) ([]byte, error) {
 	return []byte(`{"moved":true}`), nil
 }
 
+func (f *fakeBookmarks) Pin(guid string, pinned bool) ([]byte, error) {
+	if guid != "b1" {
+		return nil, fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, guid)
+	}
+	return fmt.Appendf(nil, `{"pinned":%t}`, pinned), nil
+}
+
 func (f *fakeBookmarks) Edit(guid, title, notes string, url *string, tags []string) ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
@@ -552,4 +559,34 @@ func TestEventsStreamAndEndWithServer(t *testing.T) {
 	cancel()
 	require.NoError(t, waitDone(t, done))
 	assert.Less(t, time.Since(start), ShutdownTimeout, "an open stream does not hold up the shutdown")
+}
+
+func TestPinEndpoint(t *testing.T) {
+	tests := []struct {
+		name       string
+		path       string
+		body       string
+		wantStatus int
+		wantBody   string
+	}{
+		{name: "pin", path: "/bookmarks/b1/pin", body: `{"pinned":true}`, wantStatus: http.StatusOK, wantBody: `{"pinned":true}`},
+		{name: "unpin", path: "/bookmarks/b1/pin", body: `{"pinned":false}`, wantStatus: http.StatusOK, wantBody: `{"pinned":false}`},
+		{name: "unknown bookmark", path: "/bookmarks/x/pin", body: `{"pinned":true}`, wantStatus: http.StatusNotFound},
+		{name: "not a boolean", path: "/bookmarks/b1/pin", body: `{"pinned":"yes"}`, wantStatus: http.StatusBadRequest},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			h := NewHandler(&fakeBookmarks{}, testUI, discardLogger())
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+
+			h.ServeHTTP(rec, req)
+
+			assert.Equal(t, tc.wantStatus, rec.Code)
+			if tc.wantBody != "" {
+				assert.JSONEq(t, tc.wantBody, rec.Body.String())
+			}
+		})
+	}
 }

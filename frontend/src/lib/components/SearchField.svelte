@@ -90,11 +90,19 @@
 	afterNavigate(() => setTimeout(() => input?.focus()));
 	onDestroy(() => clearTimeout(timer));
 	import AddBookmarkButton from './AddBookmarkButton.svelte';
+
+	// New bookmarks go into the folder selected in the tree, if it can take
+	// them (it has an id), or else to the top level.
+	const selected = $derived(
+		page.params.id && linkzData.file
+			? findFolder(linkzData.file.bookmarks, page.params.id)
+			: undefined
+	);
 </script>
 
 <svelte:window {onkeydown} />
 
-<!-- The + beside the search adds a bookmark at the top level. px-3 matches
+<!-- The + beside the search adds a bookmark to the selected folder. px-3 matches
      the padding of the card panel, so both line up. -->
 <div class="mb-6 flex items-center gap-3 px-3">
 	<search class="relative block min-w-0 flex-1">
@@ -132,7 +140,11 @@
 			Return opens the matching bookmarks, Shift Return opens a single match in a new tab.
 		</span>
 	</search>
-	<AddBookmarkButton parent="" name="All bookmarks" class="size-11" />
+	<AddBookmarkButton
+		parent={selected?.guid ?? ''}
+		name={selected?.guid ? selected.title || 'Untitled folder' : 'All bookmarks'}
+		class="size-11"
+	/>
 </div>
 
 {#if blocked}
