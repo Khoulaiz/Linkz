@@ -61,10 +61,10 @@
 	// Start from the bookmark's current text each time the dialog opens.
 	$effect.pre(() => {
 		if (!open) return;
-		title = bookmark?.title ?? '';
-		url = bookmark?.url ?? '';
-		notes = bookmark?.notes ?? '';
-		tags = [...(bookmark?.tags ?? [])];
+		title = bookmark?.title ?? editing.draft?.title ?? '';
+		url = bookmark?.url ?? editing.draft?.url ?? '';
+		notes = bookmark?.notes ?? editing.draft?.notes ?? '';
+		tags = [...(bookmark?.tags ?? editing.draft?.tags ?? [])];
 		const guid = bookmark?.guid;
 		from = guid && untrack(() => parentGuid(linkzData.file?.bookmarks ?? [], guid));
 		location = editing.parent ?? from ?? '';
@@ -191,6 +191,9 @@
 									? 'Edit folder'
 									: 'Edit bookmark'}
 						</Dialog.Title>
+						{#if editing.notice}
+							<p class="card preset-tonal-primary p-2 text-sm">{editing.notice}</p>
+						{/if}
 						<label class="label">
 							<span class="label-text">Title</span>
 							<input

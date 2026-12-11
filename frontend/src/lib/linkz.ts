@@ -22,6 +22,26 @@ export function isFolder(b: Bookmark): boolean {
 }
 
 /**
+ * droppedLink returns the web address and, if the source names it, the
+ * title of a link dropped from another tab or app, or undefined if the drop
+ * holds no http(s) address.
+ */
+export function droppedLink(
+	data: Pick<DataTransfer, 'getData'>
+): { url: string; title?: string } | undefined {
+	// Firefox: "url\ntitle"; text/uri-list: one URL per line, # starts a comment.
+	const [mozUrl, mozTitle] = data.getData('text/x-moz-url').split('\n');
+	const listed = data
+		.getData('text/uri-list')
+		.split(/\r?\n/)
+		.find((l) => l.trim() && !l.startsWith('#'));
+	const url = (mozUrl || listed || data.getData('text/plain')).trim();
+	if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) return undefined;
+	const title = mozUrl === url ? mozTitle?.trim() : undefined;
+	return title ? { url, title } : { url };
+}
+
+/**
  * pinnedBookmarks returns the pinned links at every depth, in file order. A
  * pinned folder with a URL of its own comes as its link, without contents.
  */
@@ -232,6 +252,63 @@ export function folderPaths(bookmarks: Bookmark[], prefix = ''): { guid: string;
 		const path = prefix + (b.title || 'Untitled folder');
 		return [{ guid: b.guid, path }, ...folderPaths(b.children!, `${path} / `)];
 	});
+}
+
+/** Draft holds the fields a new bookmark starts with; all are optional. */
+export interface Draft {
+	url?: string;
+	title?: string;
+	notes?: string;
+	tags?: string[];
+}
+
+/**
+ * readNewBookmark reads the query of /ui/new: url, title, notes, tags (comma
+ * separated, may repeat) and folder, a folder's GUID or path like
+ * "Job / Tools". An unknown folder means the top level ("").
+ */
+export function readNewBookmark(
+	params: Pick<URLSearchParams, 'get' | 'getAll'>,
+	bookmarks: Bookmark[]
+): { draft: Draft; folder: string } {
+	const text = (name: string) => params.get(name)?.trim() || undefined;
+	const tags = [
+		...new Set(
+			params
+				.getAll('tags')
+				.flatMap((t) => t.split(','))
+				.map((t) => normalizeTag(t.trim()))
+				.filter(Boolean)
+		)
+	];
+	const want = text('folder')?.toLowerCase();
+	const folder = want
+		? folderPaths(bookmarks).find((f) => f.guid === want || f.path.toLowerCase() === want)
+		: undefined;
+	return {
+		draft: {
+			url: text('url'),
+			title: text('title'),
+			notes: text('notes'),
+			tags: tags.length ? tags : undefined
+		},
+		folder: folder?.guid ?? ''
+	};
+}
+
+/**
+ * findByUrl returns the first bookmark with url, at any depth. URLs compare
+ * as the browser writes them, so "https://A.example" finds "https://a.example/".
+ */
+export function findByUrl(bookmarks: Bookmark[], url: string): Bookmark | undefined {
+	const canon = (u: string) => (URL.canParse(u) ? new URL(u).href : u);
+	const want = canon(url.trim());
+	for (const b of bookmarks) {
+		if (b.url && canon(b.url) === want) return b;
+		const found = findByUrl(b.children ?? [], url);
+		if (found) return found;
+	}
+	return undefined;
 }
 
 /** findFolder returns the folder with key, at any depth, or undefined. */

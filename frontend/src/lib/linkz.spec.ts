@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
+	findByUrl,
+	readNewBookmark,
+	droppedLink,
 	pinnedBookmarks,
 	addFolder,
 	addLink,
@@ -42,6 +45,71 @@ describe('countBookmarks', () => {
 		['empty folder counts', [{ url: 'a', children: [] }], { links: 1, folders: 1 }]
 	])('%s', (_, bookmarks, want) => {
 		expect(countBookmarks(bookmarks)).toEqual(want);
+	});
+});
+
+describe('droppedLink', () => {
+	const drop = (data: Record<string, string>) => ({ getData: (t: string) => data[t] ?? '' });
+
+	it('reads uri-list, Firefox titles and plain text', () => {
+		expect(droppedLink(drop({ 'text/uri-list': '# from\r\nhttps://a.example/x\r\n' }))).toEqual({
+			url: 'https://a.example/x'
+		});
+		expect(
+			droppedLink(
+				drop({
+					'text/x-moz-url': 'https://a.example\nA page',
+					'text/uri-list': 'https://a.example'
+				})
+			)
+		).toEqual({ url: 'https://a.example', title: 'A page' });
+		expect(droppedLink(drop({ 'text/plain': ' http://b.example ' }))).toEqual({
+			url: 'http://b.example'
+		});
+	});
+
+	it('refuses what is no web address', () => {
+		expect(droppedLink(drop({ 'text/plain': 'just words' }))).toBeUndefined();
+		expect(droppedLink(drop({ 'text/uri-list': 'javascript:alert(1)' }))).toBeUndefined();
+		expect(droppedLink(drop({}))).toBeUndefined();
+	});
+});
+
+describe('readNewBookmark', () => {
+	const bookmarks = [
+		{ guid: 'job', title: 'Job', children: [{ guid: 'tools', title: 'Tools', children: [] }] }
+	];
+	const read = (query: string) => readNewBookmark(new URLSearchParams(query), bookmarks);
+
+	it('reads every field', () => {
+		expect(
+			read(
+				'url=https://a.example&title=%20A%20&notes=n&tags=x,two words&tags=x,y&folder=job%20/%20tools'
+			)
+		).toEqual({
+			draft: { url: 'https://a.example', title: 'A', notes: 'n', tags: ['x', 'two_words', 'y'] },
+			folder: 'tools'
+		});
+		expect(read('folder=job').folder).toBe('job');
+	});
+
+	it('leaves out what is missing', () => {
+		expect(read('')).toEqual({ draft: {}, folder: '' });
+		expect(read('title=&tags=,&folder=nowhere')).toEqual({ draft: {}, folder: '' });
+	});
+});
+
+describe('findByUrl', () => {
+	const c = { guid: 'c', url: 'https://c.example/page' };
+	const bookmarks = [
+		{ guid: 'a', url: 'https://a.example/' },
+		{ guid: 'f', children: [c] }
+	];
+
+	it('finds a bookmark at any depth, as the browser writes the URL', () => {
+		expect(findByUrl(bookmarks, 'https://A.example')?.guid).toBe('a');
+		expect(findByUrl(bookmarks, ' https://c.example/page ')).toBe(c);
+		expect(findByUrl(bookmarks, 'https://c.example/other')).toBeUndefined();
 	});
 });
 

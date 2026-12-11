@@ -12,6 +12,7 @@
 	import EditDialog from '#lib/components/EditDialog.svelte';
 	import SearchField from '#lib/components/SearchField.svelte';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
+	import BookmarkletDialog from '#lib/components/BookmarkletDialog.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -71,6 +72,7 @@
 					</a>
 				{/if}
 				{#if mounted}
+					<BookmarkletDialog />
 					<AppearanceControls />
 				{/if}
 			</AppBar.Trail>

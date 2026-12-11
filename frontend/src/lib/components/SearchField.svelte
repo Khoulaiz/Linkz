@@ -102,7 +102,7 @@
 
 <svelte:window {onkeydown} />
 
-<!-- The + beside the search adds a bookmark to the selected folder. px-3 matches
+<!-- The button beside the search adds a bookmark to the selected folder. px-3 matches
      the padding of the card panel, so both line up. -->
 <div class="mb-6 flex items-center gap-3 px-3">
 	<search class="relative block min-w-0 flex-1">
@@ -143,7 +143,6 @@
 	<AddBookmarkButton
 		parent={selected?.guid ?? ''}
 		name={selected?.guid ? selected.title || 'Untitled folder' : 'All bookmarks'}
-		class="size-11"
 	/>
 </div>
 

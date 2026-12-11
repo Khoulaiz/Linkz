@@ -7,6 +7,7 @@ import {
 	moveBookmark,
 	parseQuery,
 	type Bookmark,
+	type Draft,
 	type LinkzFile
 } from './linkz.ts';
 
@@ -112,21 +113,36 @@ class Editing {
 	returnFocus = $state<HTMLElement>();
 
 	/** open edits bookmark. */
-	open(bookmark: Bookmark, returnFocus: HTMLElement): void {
+	open(bookmark: Bookmark, returnFocus: HTMLElement, notice?: string): void {
 		this.returnFocus = returnFocus;
+		this.notice = notice;
+		this.draft = undefined;
 		this.parent = undefined;
 		this.bookmark = bookmark;
 	}
 
+	/** draft fills in the new link, e.g. from a dropped link or /ui/new. */
+	draft = $state<Draft>();
+	/** notice is shown at the top of the dialog, e.g. why it edits instead of adding. */
+	notice = $state<string>();
+
 	/** create asks for a new folder or link in the folder with GUID parent, "" for the top level. */
-	create(parent: string, returnFocus: HTMLElement, kind: 'folder' | 'link' = 'folder'): void {
+	create(
+		parent: string,
+		returnFocus: HTMLElement,
+		kind: 'folder' | 'link' = 'folder',
+		draft?: Draft
+	): void {
 		this.returnFocus = returnFocus;
 		this.bookmark = undefined;
+		this.notice = undefined;
+		this.draft = draft;
 		this.kind = kind;
 		this.parent = parent;
 	}
 
 	close(): void {
+		this.draft = this.notice = undefined;
 		this.bookmark = undefined;
 		this.parent = undefined;
 	}
