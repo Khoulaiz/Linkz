@@ -102,10 +102,11 @@
 
 <svelte:window {onkeydown} />
 
-<!-- The button beside the search adds a bookmark to the selected folder. px-3 matches
-     the padding of the card panel, so both line up. -->
-<div class="mb-6 flex items-center gap-3 px-3">
-	<search class="relative block min-w-0 flex-1">
+<!-- The button adds a bookmark to the selected folder. It sits beside the search
+     from lg on, and below it at md and smaller. px-3 matches the padding of the
+     card panel, so both line up. -->
+<div class="mb-6 flex flex-col items-start gap-3 px-3 lg:flex-row lg:items-center">
+	<search class="relative block w-full min-w-0 lg:flex-1">
 		<Icon
 			icon={searchIcon}
 			class="pointer-events-none absolute top-1/2 left-5 size-5 -translate-y-1/2 text-surface-600-400"

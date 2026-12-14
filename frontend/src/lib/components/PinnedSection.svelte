@@ -1,15 +1,15 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
 	import pinIcon from '@iconify-icons/lucide/pin';
-	import { search } from '#lib/data.svelte.ts';
-	import { filterBookmarks, type Bookmark } from '#lib/linkz.ts';
+	import { search, sorting } from '#lib/data.svelte.ts';
+	import { filterBookmarks, sortLinks, type Bookmark } from '#lib/linkz.ts';
 	import LinkCard from './LinkCard.svelte';
 
 	// The pinned bookmarks, headed like a folder page; they stay in their
 	// folders too. Hidden when nothing pinned matches the search.
 	let { pinned }: { pinned: Bookmark[] } = $props();
 
-	const shown = $derived(filterBookmarks(pinned, search.terms));
+	const shown = $derived(sortLinks(filterBookmarks(pinned, search.terms), sorting.mode));
 </script>
 
 {#if shown.length}

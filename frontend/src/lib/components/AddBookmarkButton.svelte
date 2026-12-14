@@ -51,7 +51,7 @@
 	<!-- Children ignore the pointer, so moving over them fires no dragleave. -->
 	<button
 		type="button"
-		class="btn h-13 w-56 shrink-0 justify-start gap-3 rounded-full border-2 px-5 text-start transition [&>*]:pointer-events-none {rejected
+		class="btn h-13 w-full shrink-0 justify-start gap-3 rounded-full border-2 px-5 text-start transition lg:w-56 [&>*]:pointer-events-none {rejected
 			? 'border-error-500 preset-tonal-error'
 			: over
 				? 'scale-105 border-success-500 preset-tonal-success ring-4 ring-success-500/30'
