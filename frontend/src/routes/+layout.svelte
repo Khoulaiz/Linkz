@@ -13,6 +13,8 @@
 	import SearchField from '#lib/components/SearchField.svelte';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
 	import BookmarkletDialog from '#lib/components/BookmarkletDialog.svelte';
+	import SortToggle from '#lib/components/SortToggle.svelte';
+	import FolderDrawer from '#lib/components/FolderDrawer.svelte';
 	import type { LayoutProps } from './$types';
 
 	let { children }: LayoutProps = $props();
@@ -40,8 +42,13 @@
 	});
 
 	// Panels for the folder tree and the cards; main gives them its background.
-	const panel = 'rounded-container p-3';
+	const panel = 'relative rounded-container p-3';
 </script>
+
+{#snippet sidebar()}
+	<FolderTree {folders} {selected} {pinnedView} pinned={pinned.length} total={counts?.links ?? 0} />
+	<TagList bookmarks={shown} />
+{/snippet}
 
 <svelte:head>
 	<link rel="icon" href={favicon} />
@@ -81,7 +88,8 @@
 
 	<!-- A little darker than the page in every theme, so the selected folder and
      the cards stand out. -->
-	<main class="flex-1 bg-black/5 px-4 py-6 dark:bg-black/25">
+	<!-- max-md:ps-10 keeps the cards clear of the drawer's tab on the left edge. -->
+	<main class="flex-1 bg-black/5 px-4 py-6 dark:bg-black/25 {folders.length ? 'max-md:ps-10' : ''}">
 		{#if linkzData.error}
 			<div class="card preset-tonal-error p-4" role="alert">
 				<p class="font-semibold">Could not load bookmarks</p>
@@ -96,6 +104,8 @@
 		{:else if folders.length === 0}
 			<SearchField />
 			<div class={panel}>
+				<!-- In line with the first title (Pinned, or the page's own). -->
+				{#if shown.length}<div class="absolute top-3 right-3"><SortToggle /></div>{/if}
 				{#if !pinnedView}<PinnedSection {pinned} />{/if}
 				{@render children()}
 			</div>
@@ -105,18 +115,15 @@
 					class="hidden self-start md:sticky md:top-20 md:block md:max-h-[calc(100vh-6rem)] md:overflow-y-auto {panel}"
 					aria-label="Folders"
 				>
-					<FolderTree
-						{folders}
-						{selected}
-						{pinnedView}
-						pinned={pinned.length}
-						total={counts?.links ?? 0}
-					/>
-					<TagList bookmarks={shown} />
+					{@render sidebar()}
 				</aside>
+				<!-- Below md the sidebar slides out from a tab on the left edge. -->
+				<FolderDrawer>{@render sidebar()}</FolderDrawer>
 				<div class="min-w-0">
 					<SearchField />
 					<div class={panel}>
+						<!-- In line with the first title (Pinned, or the page's own). -->
+						{#if shown.length}<div class="absolute top-3 right-3"><SortToggle /></div>{/if}
 						{#if !pinnedView}<PinnedSection {pinned} />{/if}
 						{@render children()}
 					</div>

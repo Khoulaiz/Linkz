@@ -53,6 +53,40 @@
 		expanded = expanded.includes(id) ? expanded.filter((e) => e !== id) : [...expanded, id];
 	}
 
+	// Alt+0 shows all bookmarks, Alt+1 the pinned ones, and Alt+2 to Alt+9 the
+	// first eight folders as listed from top to bottom, whatever their level.
+	/** shortcutFolders are the folders with a shortcut, in the order shown. */
+	const shortcutFolders = $derived.by(() => {
+		const shown: string[] = [];
+		const walk = (nodes: FolderNode[]) => {
+			for (const n of nodes) {
+				if (shown.length === 8) return;
+				shown.push(n.id);
+				if (n.children && expanded.includes(n.id)) walk(n.children);
+			}
+		};
+		walk(folders);
+		return shown;
+	});
+
+	/** shortcut is the key that shows folder id, if it has one. */
+	function shortcut(id: string): string | undefined {
+		const i = shortcutFolders.indexOf(id);
+		return i < 0 ? undefined : `Alt+${i + 2}`;
+	}
+
+	function onkeydown(e: KeyboardEvent) {
+		// e.code, not e.key: on a Mac, Option+digit types a symbol.
+		const digit = /^Digit(\d)$/.exec(e.code)?.[1];
+		if (!digit || !e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+		const n = Number(digit);
+		if (n === 0) goto(resolve('/'));
+		else if (n === 1) goto(resolve('/pinned'));
+		else if (shortcutFolders[n - 2]) open(shortcutFolders[n - 2]);
+		else return;
+		e.preventDefault();
+	}
+
 	function open(id: string | undefined) {
 		if (id && id !== selected) goto(resolve('/[...id]', { id }));
 	}
@@ -151,7 +185,7 @@
 <!-- Rows span the whole tree and end with the same pe-2 as "All bookmarks",
      so all counts line up on the right. -->
 {#snippet label(node: FolderNode)}
-	<span class="flex min-w-0 flex-1 flex-col">
+	<span class="flex min-w-0 flex-1 flex-col" aria-keyshortcuts={shortcut(node.id)}>
 		<span class="flex items-center gap-2">
 			<!-- flex-1 pushes the edit button and the count to the right end. -->
 			<span class="min-w-0 flex-1 truncate font-semibold">{node.title}</span>
@@ -219,6 +253,8 @@
 	</TreeView.NodeProvider>
 {/snippet}
 
+<svelte:window {onkeydown} />
+
 <nav aria-label="Folders">
 	<!-- The link covers the whole row (after:inset-0), so the + button sits
 	     beside it rather than inside it. -->
@@ -231,6 +267,7 @@
 	>
 		<a
 			href={resolve('/')}
+			aria-keyshortcuts="Alt+0"
 			class="flex-1 after:absolute after:inset-0 after:rounded-base"
 			aria-current={selected || pinnedView ? undefined : 'page'}
 		>
@@ -253,6 +290,7 @@
 		/>
 		<a
 			href={resolve('/pinned')}
+			aria-keyshortcuts="Alt+1"
 			class="flex-1 after:absolute after:inset-0 after:rounded-base"
 			aria-current={pinnedView ? 'page' : undefined}
 		>

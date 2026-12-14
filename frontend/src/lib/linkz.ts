@@ -1,6 +1,5 @@
 // Types and helpers for the linkz file served by the Go server under /data.
-// See internal/schema/linkz_file.json. created_at and updated_at are left
-// out on purpose: the UI does not show them.
+// See internal/schema/linkz_file.json.
 
 export interface Bookmark {
 	guid?: string;
@@ -9,7 +8,29 @@ export interface Bookmark {
 	notes?: string;
 	tags?: string[];
 	pinned?: boolean;
+	created_at?: string;
+	updated_at?: string;
 	children?: Bookmark[];
+}
+
+/** sortModes are the orders the cards can be shown in; the toggle goes through them in turn. */
+export const sortModes = ['title-asc', 'title-desc', 'updated-desc', 'updated-asc'] as const;
+export type SortMode = (typeof sortModes)[number];
+
+const byTitle = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+const updated = (b: Bookmark) => b.updated_at || b.created_at || '';
+
+/**
+ * sortLinks returns links in the order of mode: by title (or URL if it has
+ * none), or by when they were last changed. Ties keep the file order.
+ */
+export function sortLinks(links: Bookmark[], mode: SortMode): Bookmark[] {
+	const sign = mode.endsWith('-asc') ? 1 : -1;
+	const compare = mode.startsWith('title')
+		? (a: Bookmark, b: Bookmark) => byTitle.compare(a.title || a.url || '', b.title || b.url || '')
+		: // Timestamps may differ in format, so compare them as times; missing ones count as oldest.
+			(a: Bookmark, b: Bookmark) => (Date.parse(updated(a)) || 0) - (Date.parse(updated(b)) || 0);
+	return links.toSorted((a, b) => sign * compare(a, b));
 }
 
 export interface LinkzFile {

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
 	findByUrl,
+	sortLinks,
 	readNewBookmark,
 	droppedLink,
 	pinnedBookmarks,
@@ -608,5 +609,29 @@ describe('parentGuid and folderPaths', () => {
 			{ guid: 'g', path: 'Job / Untitled folder' },
 			{ guid: 'e', path: 'Empty' }
 		]);
+	});
+});
+
+describe('sortLinks', () => {
+	const links: Bookmark[] = [
+		{ title: 'beta', updated_at: '2026-01-02T00:00:00Z' },
+		{ title: 'Alpha 10', updated_at: '2026-01-03T00:00:00+01:00' },
+		{ url: 'https://zeta.example', created_at: '2026-01-01T00:00:00Z' },
+		{ title: 'alpha 9' }
+	];
+	const titles = (bs: Bookmark[]) => bs.map((b) => b.title || b.url);
+
+	it.each([
+		['title-asc', ['alpha 9', 'Alpha 10', 'beta', 'https://zeta.example']],
+		['title-desc', ['https://zeta.example', 'beta', 'Alpha 10', 'alpha 9']],
+		['updated-desc', ['Alpha 10', 'beta', 'https://zeta.example', 'alpha 9']],
+		['updated-asc', ['alpha 9', 'https://zeta.example', 'beta', 'Alpha 10']]
+	] as const)('%s', (mode, want) => {
+		expect(titles(sortLinks(links, mode))).toEqual(want);
+	});
+
+	it('keeps the input as it is', () => {
+		sortLinks(links, 'title-desc');
+		expect(titles(links)[0]).toBe('beta');
 	});
 });

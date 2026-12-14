@@ -6,9 +6,11 @@ import {
 	loadLinkz,
 	moveBookmark,
 	parseQuery,
+	sortModes,
 	type Bookmark,
 	type Draft,
-	type LinkzFile
+	type LinkzFile,
+	type SortMode
 } from './linkz.ts';
 
 class LinkzData {
@@ -93,6 +95,35 @@ class Search {
 
 /** search filters the shown bookmarks; it lasts across routes. */
 export const search = new Search();
+
+const sortKey = 'linkz-sort';
+
+class Sorting {
+	/** mode is the order of the cards, remembered in the browser. */
+	mode = $state<SortMode>(Sorting.stored());
+
+	private static stored(): SortMode {
+		try {
+			const m = localStorage.getItem(sortKey);
+			return sortModes.includes(m as SortMode) ? (m as SortMode) : sortModes[0];
+		} catch {
+			return sortModes[0]; // No storage: prerendering, or blocked (private mode).
+		}
+	}
+
+	/** next switches to the following sort mode. */
+	next(): void {
+		this.mode = sortModes[(sortModes.indexOf(this.mode) + 1) % sortModes.length];
+		try {
+			localStorage.setItem(sortKey, this.mode);
+		} catch {
+			// Blocked storage: the mode then lasts for this page only.
+		}
+	}
+}
+
+/** sorting orders the cards in every view. */
+export const sorting = new Sorting();
 
 class Drag {
 	/** guid is the bookmark being dragged, if any. */

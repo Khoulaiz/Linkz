@@ -1,6 +1,6 @@
 <script lang="ts">
-	import { bookmarkKey, countBookmarks, isFolder, type Bookmark } from '#lib/linkz.ts';
-	import { linkzData } from '#lib/data.svelte.ts';
+	import { bookmarkKey, countBookmarks, isFolder, sortLinks, type Bookmark } from '#lib/linkz.ts';
+	import { linkzData, sorting } from '#lib/data.svelte.ts';
 	import LinkCard from './LinkCard.svelte';
 	import Highlight from './Highlight.svelte';
 	import BookmarkTree from './BookmarkTree.svelte';
@@ -12,7 +12,12 @@
 		level = 2
 	}: { bookmarks: Bookmark[]; path?: string; level?: number } = $props();
 
-	const links = $derived(bookmarks.filter((b) => !isFolder(b)));
+	const links = $derived(
+		sortLinks(
+			bookmarks.filter((b) => !isFolder(b)),
+			sorting.mode
+		)
+	);
 	const folders = $derived(
 		bookmarks
 			.map((b, i) => ({ bookmark: b, key: bookmarkKey(b, path, i) }))
