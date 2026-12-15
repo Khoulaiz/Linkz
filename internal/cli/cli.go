@@ -53,9 +53,11 @@ type options struct {
 	showConfig  bool
 	showSchema  bool
 	// decrypt prints the linkz file, decrypted, instead of serving it.
-	decrypt    bool
-	port       portValue
-	bindExtern bool
+	decrypt bool
+	// showVersion prints the version instead of serving the linkz file.
+	showVersion bool
+	port        portValue
+	bindExtern  bool
 	// password, if set, protects all endpoints with HTTP Digest auth. It is
 	// only settable from the config file, so it never shows up in ps.
 	password string
@@ -75,15 +77,25 @@ type options struct {
 	activeConfig string
 }
 
+// FormatVersion returns "version (commit)", or only version if the commit is
+// "unknown" or empty.
+func FormatVersion(version, commit string) string {
+	if commit == "" || commit == "unknown" {
+		return version
+	}
+	return fmt.Sprintf("%s (%s)", version, commit)
+}
+
 // Run executes the linkz CLI with the given arguments and output streams,
-// returning a process exit code. Unless -exampleLinkz, -exampleConfig, -schema or -decrypt is given, Run
+// returning a process exit code; version is shown by -version and in the
+// help. Unless -version, -exampleLinkz, -exampleConfig, -schema or -decrypt is given, Run
 // starts a web server and blocks until ctx is cancelled, then shuts the
 // server down gracefully. Logs are written to stderr.
-func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+func Run(ctx context.Context, version string, args []string, stdout, stderr io.Writer) int {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
 	var opts options
-	cmd := newCommand(&opts, stdout, logger)
+	cmd := newCommand(&opts, version, stdout, logger)
 
 	if err := parseArgs(cmd, &opts, args); err != nil {
 		if errors.Is(err, ff.ErrHelp) {
@@ -106,12 +118,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) int {
 }
 
 // newCommand builds the linkz command, binding its flags to opts.
-func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Command {
+func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Logger) *ff.Command {
 	opts.port = DefaultPort
 	opts.pollInterval = DefaultPollInterval
 
 	stdFS := flag.NewFlagSet("Linkz", flag.ContinueOnError)
 	stdFS.StringVar(&opts.configPath, "config", defaultConfigPath, "path to config file")
+	stdFS.BoolVar(&opts.showVersion, "version", false, "print the version and exit")
 	stdFS.BoolVar(&opts.showExample, "exampleLinkz", false, "print example linkz.json to stdout")
 	stdFS.BoolVar(&opts.showConfig, "exampleConfig", false, "print example config.toml to stdout")
 	stdFS.BoolVar(&opts.showSchema, "schema", false, "print the JSON schema for linkz files to stdout")
@@ -120,10 +133,17 @@ func newCommand(opts *options, stdout io.Writer, logger *slog.Logger) *ff.Comman
 	stdFS.BoolVar(&opts.bindExtern, "bindExtern", false, "listen on all network interfaces and accept any Host header; by default only localhost is served")
 
 	return &ff.Command{
-		Name:  "Linkz",
-		Usage: "Linkz [FLAGS] [<ARG>]",
-		Flags: ff.NewFlagSetFrom("Linkz", stdFS),
+		Name:      "Linkz v." + version,
+		ShortHelp: "A local distributed bookmarks management server for your new browser tab",
+		Usage:     "Linkz [FLAGS] [<ARG>]",
+		Flags:     ff.NewFlagSetFrom("Linkz", stdFS),
 		Exec: func(ctx context.Context, posArgs []string) error {
+			if opts.showVersion {
+				if _, err := fmt.Fprintln(stdout, version); err != nil {
+					return fmt.Errorf("write to stdout: %w", err)
+				}
+				return nil
+			}
 			if opts.decrypt && (opts.showExample || opts.showConfig || opts.showSchema) {
 				return ErrPrintFlags
 			}

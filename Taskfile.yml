@@ -7,7 +7,7 @@ tasks:
   clean:
     desc: 'Clean Backend Build'
     cmds:
-      - cmd: rm -rf dist 2>/dev/null
+      - cmd: rm -rf dist bin 2>/dev/null
         ignore_error: true
         silent: true
 
@@ -16,14 +16,14 @@ tasks:
     deps: [clean, frontend:clean]
 
   build:
-    desc: Build the frontend and the Linkz executable into dist/
+    desc: Build the frontend and the Linkz executable into bin/
     deps: [frontend:build]
     cmds:
-      - mkdir -p dist
-      # Remove first: on a case-insensitive file system an old dist/linkz
+      - mkdir -p bin
+      # Remove first: on a case-insensitive file system an old bin/linkz
       # would keep its lowercase name.
-      - rm -f dist/linkz dist/Linkz
-      - go build -o dist/Linkz ./cmd/linkz
+      - rm -f bin/Linkz
+      - go build -o bin/Linkz ./cmd/linkz
 
   mocks:
     desc: 'Generate Backend Mocks (mockery installation needed)'
@@ -34,6 +34,16 @@ tasks:
     desc: Run all tests
     cmds:
       - go test -race -v ./...
+
+  release-snapshot:
+    desc: Do a snapshot build
+    cmds:
+      - goreleaser build --clean --snapshot
+
+  release:
+    desc: Do a full release
+    cmds:
+      - goreleaser release --clean
 
   default:
     desc: List all tasks
