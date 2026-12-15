@@ -68,7 +68,7 @@ func runCLI(t *testing.T, files map[string]string, args ...string) runResult {
 	resolved := setupHome(t, files, args)
 
 	var stdout, stderr bytes.Buffer
-	code := Run(t.Context(), resolved, &stdout, &stderr)
+	code := Run(t.Context(), testVersion, resolved, &stdout, &stderr)
 
 	return runResult{code: code, stdout: stdout.String(), stderr: stderr.String()}
 }
@@ -115,7 +115,7 @@ func parseCLI(t *testing.T, files map[string]string, args ...string) (options, e
 	resolved := setupHome(t, files, args)
 
 	var opts options
-	cmd := newCommand(&opts, io.Discard, slog.New(slog.DiscardHandler))
+	cmd := newCommand(&opts, testVersion, io.Discard, slog.New(slog.DiscardHandler))
 	err := parseArgs(cmd, &opts, resolved)
 	return opts, err
 }
@@ -375,7 +375,7 @@ func TestRunServesData(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			done := make(chan int, 1)
 			// Run returns once ctx is cancelled (or on a startup error).
-			go func() { done <- Run(ctx, args, &stdout, &stderr) }()
+			go func() { done <- Run(ctx, testVersion, args, &stdout, &stderr) }()
 
 			base := fmt.Sprintf("http://localhost:%d", port)
 			status, body := httpGet(t, base+"/data")
@@ -480,7 +480,7 @@ func TestRunRejectsBadLinkzFile(t *testing.T) {
 			}
 
 			var stdout, stderr bytes.Buffer
-			code := Run(t.Context(), args, &stdout, &stderr)
+			code := Run(t.Context(), testVersion, args, &stdout, &stderr)
 
 			assert.Equal(t, 1, code)
 			assert.Empty(t, stdout.String())
@@ -505,13 +505,34 @@ func TestRunFailsWhenPortInUse(t *testing.T) {
 	assert.Contains(t, got.stderr, "listen on")
 }
 
+// testVersion is the version tests pass to Run.
+const testVersion = "1.2.3 (abc1234)"
+
+func TestFormatVersion(t *testing.T) {
+	for _, tc := range []struct{ version, commit, want string }{
+		{"dev", "unknown", "dev"},
+		{"dev", "", "dev"},
+		{"1.2.3", "abc1234", "1.2.3 (abc1234)"},
+	} {
+		assert.Equal(t, tc.want, FormatVersion(tc.version, tc.commit), "%s/%s", tc.version, tc.commit)
+	}
+}
+
+func TestRunVersion(t *testing.T) {
+	got := runCLI(t, nil, "-version")
+
+	require.Equal(t, 0, got.code, "exit code (stderr: %s)", got.stderr)
+	assert.Equal(t, testVersion+"\n", got.stdout)
+	assert.Empty(t, got.stderr)
+}
+
 func TestRunHelp(t *testing.T) {
 	for _, flagArg := range []string{"-help", "--help", "-h"} {
 		t.Run(flagArg, func(t *testing.T) {
 			got := runCLI(t, nil, flagArg)
 
 			require.Equal(t, 0, got.code, "exit code (stderr: %s)", got.stderr)
-			for _, want := range []string{"linkz", "config", defaultConfigPath, "exampleLinkz", "exampleConfig", "schema", "port", "8888"} {
+			for _, want := range []string{"linkz", "version " + testVersion, "config", defaultConfigPath, "exampleLinkz", "exampleConfig", "schema", "port", "8888"} {
 				assert.Contains(t, got.stdout, want, "help output")
 			}
 			assert.NotContains(t, got.stdout, "linkz_file", "help output must not expose linkz_file as a CLI flag")
@@ -766,7 +787,7 @@ func TestRunHostCheck(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			done := make(chan int, 1)
 			// Run returns once ctx is cancelled (or on a startup error).
-			go func() { done <- Run(ctx, args, &stdout, &stderr) }()
+			go func() { done <- Run(ctx, testVersion, args, &stdout, &stderr) }()
 
 			url := fmt.Sprintf("http://127.0.0.1:%d/data", port)
 			status, _ := httpGet(t, url)
@@ -889,7 +910,7 @@ func TestRunPassword(t *testing.T) {
 			var stdout, stderr bytes.Buffer
 			done := make(chan int, 1)
 			// Run returns once ctx is cancelled (or on a startup error).
-			go func() { done <- Run(ctx, args, &stdout, &stderr) }()
+			go func() { done <- Run(ctx, testVersion, args, &stdout, &stderr) }()
 
 			base := fmt.Sprintf("http://localhost:%d", port)
 			for _, path := range []string{"/data", "/ui/"} {
@@ -1391,7 +1412,7 @@ func TestPollIntervalConfig(t *testing.T) {
 			cfg := filepath.Join(dir, "c.toml")
 			require.NoError(t, os.WriteFile(cfg, []byte(tc.config+"\n"), 0o600))
 			var opts options
-			cmd := newCommand(&opts, io.Discard, slog.New(slog.DiscardHandler))
+			cmd := newCommand(&opts, testVersion, io.Discard, slog.New(slog.DiscardHandler))
 
 			err := parseArgs(cmd, &opts, []string{"-config", cfg})
 
