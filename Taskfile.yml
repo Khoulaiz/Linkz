@@ -53,6 +53,12 @@ tasks:
       - go install golang.org/x/vuln/cmd/govulncheck@{{.GOVULN_VERSION}}
       - go install github.com/goreleaser/goreleaser/v2@{{.GORELEASER_VERSION}}
 
+  hooks:install:
+    desc: Turn on the commit message check and template for this clone
+    cmds:
+      - git config core.hooksPath .githooks
+      - git config commit.template .gitmessage
+
   fmt:
     desc: Format code (gofmt + goimports)
     cmds:

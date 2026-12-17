@@ -1,0 +1,29 @@
+#!/bin/sh
+# Rejects commit messages that break the commit rules in CLAUDE.md.
+# Turn it on once per clone with: task hooks:install
+export LC_ALL=C
+
+subject=$(grep -v '^#' "$1" | grep -m1 '[^[:space:]]')
+
+# Git itself aborts on an empty message, and writes the others for merges and
+# rebase --autosquash.
+case $subject in
+'' | 'Merge '* | 'fixup! '* | 'squash! '* | 'amend! '*) exit 0 ;;
+esac
+
+types='feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert'
+if printf '%s\n' "$subject" | grep -Eq "^($types)(\([^()]+\))?!?: [^A-Z[:space:]]" &&
+	! printf '%s\n' "$subject" | grep -q '\.$'; then
+	exit 0
+fi
+
+cat >&2 <<EOF
+Commit rejected, not a Conventional Commit:
+  $subject
+
+Use:     <type>(<optional scope>): <description>
+Types:   $types
+Rules:   start the description in lowercase, no period at the end
+Example: fix(frontend): keep the theme button visible on small screens
+EOF
+exit 1

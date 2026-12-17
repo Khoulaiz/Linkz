@@ -9,6 +9,15 @@
 - Vet: `go vet ./...`
 - Mod tidy: `go mod tidy`
 
+## Commits
+
+- Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<optional scope>): <description>`
+- Types: `feat`, `fix`, `docs`, `style`, `refactor`, `perf`, `test`, `build`, `ci`, `chore`, `revert`
+- Write the description in the imperative, starting in lowercase, without a period at the end
+- Mark a breaking change with `!` before the colon and a `BREAKING CHANGE:` footer
+- Example: `fix(frontend): keep the theme button visible on small screens`
+- A git hook checks this; turn it and the commit template on once per clone with `task hooks:install`
+
 ## Go Version
 
 - Check go.mod for the current version; minimum is 1.27 for this project
