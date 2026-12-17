@@ -10,19 +10,19 @@ version: 2
 
 before:
   hooks:
-    - go mod tidy
-    # you may remove this if you don't need go generate
-    # - go generate ./...
+    # The programs embed the frontend.
+    - task frontend:build
 
 builds:
-  - main: ./...
+  - main: ./cmd/linkz
+    binary: Linkz
     env:
       - CGO_ENABLED=0
     mod_timestamp: "{{ .CommitTimestamp }}"
     flags:
       - -trimpath
     ldflags:
-      - "-s -w -X main.version={{ .Version }} -X main.commit={{ .Commit }}"
+      - "-s -w -X main.version={{ .Version }} -X main.commit={{ .ShortCommit }}"
     goos:
       - linux
       - freebsd
@@ -47,6 +47,14 @@ archives:
     format_overrides:
       - goos: windows
         formats: [zip]
+    files:
+      - LICENSE
+      - COPYRIGHT
+      - install/**/*
+
+release:
+  # Tags like v1.0.0-alpha become pre-releases.
+  prerelease: auto
 
 changelog:
   sort: asc
