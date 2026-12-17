@@ -23,6 +23,7 @@ conversation-history/
 # Generated artifacts
 version.properties
 bin/
+dist/
 build/
 *.generated.*
 *.tmp
