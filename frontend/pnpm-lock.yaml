@@ -15,8 +15,8 @@ importers:
         specifier: ^5.2.4
         version: 5.2.4(svelte@5.59.2)
       '@skeletonlabs/skeleton':
-        specifier: ^5.0.6
-        version: 5.0.6(tailwindcss@4.3.5)
+        specifier: ^5.0.7
+        version: 5.0.7(tailwindcss@4.3.5)
       '@skeletonlabs/skeleton-svelte':
         specifier: ^5.0.6
         version: 5.0.6(svelte@5.59.2)
@@ -377,8 +377,8 @@ packages:
     peerDependencies:
       svelte: ^5.40.0
 
-  '@skeletonlabs/skeleton@5.0.6':
-    resolution: {integrity: sha512-BYXFyzndFnLKPH5iedV6obnV5VhYGrMqhdkKX7tD/S3iI+jT+GFv1c/cfBuirO5V5TbMy8p1tUpoArKHp2p23w==}
+  '@skeletonlabs/skeleton@5.0.7':
+    resolution: {integrity: sha512-5j1edX0kbyGhRTHITroOHq60eBl8yWf0ueSuQUrzjligrEZdC8s69ssL6IgiLCsshsWHzXSvhRkHl3u0QJ/NWA==}
     peerDependencies:
       tailwindcss: ^4.0.0
 
@@ -1704,7 +1704,7 @@ snapshots:
       '@zag-js/tree-view': 1.48.0
       svelte: 5.59.2
 
-  '@skeletonlabs/skeleton@5.0.6(tailwindcss@4.3.5)':
+  '@skeletonlabs/skeleton@5.0.7(tailwindcss@4.3.5)':
     dependencies:
       tailwindcss: 4.3.5
 
