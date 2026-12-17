@@ -44,7 +44,7 @@
 <Dialog>
 	<Dialog.Trigger class="btn preset-tonal btn-sm" title="Save pages to Linkz from any browser tab">
 		<Icon icon={bookmarkPlusIcon} class="size-4 shrink-0" aria-hidden="true" />
-		<span>Create button</span>
+		<span class="max-md:sr-only">Create button</span>
 	</Dialog.Trigger>
 	<Portal>
 		<Dialog.Backdrop class="fixed inset-0 z-50 bg-surface-950/50" />

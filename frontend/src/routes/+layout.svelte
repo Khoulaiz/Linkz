@@ -61,7 +61,8 @@
 			<AppBar.Headline class="flex items-baseline gap-3">
 				<h1 class="h4">Linkz</h1>
 				{#if counts}
-					<span class="text-sm text-surface-600-400">
+					<!-- No room next to the buttons on a phone. -->
+					<span class="text-sm text-surface-600-400 max-md:hidden">
 						{counts.links} bookmarks · {counts.folders} folders
 					</span>
 				{/if}
