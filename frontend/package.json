@@ -22,7 +22,7 @@
 		"test": "npm run test:unit -- --run"
 	},
 	"devDependencies": {
-		"@iconify-icons/lucide": "^2.0.39",
+		"@iconify-icons/lucide": "^2.0.42",
 		"@iconify/svelte": "^5.2.4",
 		"@skeletonlabs/skeleton": "^5.0.6",
 		"@skeletonlabs/skeleton-svelte": "^5.0.6",
