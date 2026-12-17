@@ -86,8 +86,14 @@ tasks:
       - go mod tidy
 
   ci:
-    desc: Run full CI suite locally (fmt-check, vet, test, vuln)
-    deps: [fmt:check, vet, test, vuln]
+    desc: Run full CI suite locally (fmt-check, frontend build, vet, test, vuln)
+    # In order, not as deps: the Go code embeds the built frontend.
+    cmds:
+      - task: fmt:check
+      - task: frontend:build
+      - task: vet
+      - task: test
+      - task: vuln
 
   release:
     desc: Do a full release

@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0 # GoReleaser needs the tags for the version
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - uses: go-task/setup-task@v2
+
+      - name: Install the frontend packages
+        run: pnpm --dir frontend install --frozen-lockfile
+
+      - name: Install the Go tools
+        run: task tools:install
+
+      - name: Run task ci
+        run: task ci
+
+      # Not task release-snapshot: that only builds the programs, without archives.
+      - name: Build the snapshot
+        run: goreleaser release --snapshot --clean
+
+      - name: Upload the snapshot
+        uses: actions/upload-artifact@v7
+        with:
+          name: linkz-snapshot
+          path: |
+            dist/*.tar.gz
+            dist/*.zip
+            dist/*checksums.txt
+          if-no-files-found: error
