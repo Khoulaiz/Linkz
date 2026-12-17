@@ -532,7 +532,7 @@ func TestRunHelp(t *testing.T) {
 			got := runCLI(t, nil, flagArg)
 
 			require.Equal(t, 0, got.code, "exit code (stderr: %s)", got.stderr)
-			for _, want := range []string{"linkz", "version " + testVersion, "config", defaultConfigPath, "exampleLinkz", "exampleConfig", "schema", "port", "8888"} {
+			for _, want := range []string{"linkz", "Linkz v." + testVersion, "config", defaultConfigPath, "exampleLinkz", "exampleConfig", "schema", "port", "8888"} {
 				assert.Contains(t, got.stdout, want, "help output")
 			}
 			assert.NotContains(t, got.stdout, "linkz_file", "help output must not expose linkz_file as a CLI flag")
