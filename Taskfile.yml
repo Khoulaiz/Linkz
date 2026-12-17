@@ -47,12 +47,47 @@ tasks:
       - goreleaser build --clean --snapshot
 
   tools:install:
-    desc: Install dev tools (golangci-lint, govulncheck, goreleaser, goimports)
+    desc: Install dev tools (govulncheck, goreleaser, goimports)
     cmds:
       - go install golang.org/x/tools/cmd/goimports@{{.GOIMPORTS_VERSION}}
       - go install golang.org/x/vuln/cmd/govulncheck@{{.GOVULN_VERSION}}
-      - go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{.GOLANGCI_VERSION}}
       - go install github.com/goreleaser/goreleaser/v2@{{.GORELEASER_VERSION}}
+
+  fmt:
+    desc: Format code (gofmt + goimports)
+    cmds:
+      - gofmt -w .
+      - goimports -w .
+
+  fmt:check:
+    desc: Verify formatting (fails on diff)
+    cmds:
+      - cmd: |
+          out=$(gofmt -l .)
+          if [ -n "$out" ]; then
+            echo "Files need formatting:"
+            echo "$out"
+            exit 1
+          fi
+
+  vet:
+    desc: Run go vet
+    cmds:
+      - go vet ./...
+
+  vuln:
+    desc: Run govulncheck
+    cmds:
+      - govulncheck ./...
+
+  tidy:
+    desc: Tidy go.mod / go.sum
+    cmds:
+      - go mod tidy
+
+  ci:
+    desc: Run full CI suite locally (fmt-check, vet, test, vuln)
+    deps: [fmt:check, vet, test, vuln]
 
   release:
     desc: Do a full release
