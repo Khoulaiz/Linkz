@@ -46,3 +46,5 @@ jobs:
         run: task release
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Writes the cask to Khoulaiz/homebrew-tap.
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}

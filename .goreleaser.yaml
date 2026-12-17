@@ -56,6 +56,40 @@ release:
   # Tags like v1.0.0-alpha become pre-releases.
   prerelease: auto
 
+# brew install --cask khoulaiz/tap/linkz
+homebrew_casks:
+  - name: linkz
+    binaries: [Linkz]
+    homepage: https://github.com/Khoulaiz/Linkz
+    description: Local bookmark server for the new tab page of all your browsers
+    repository:
+      owner: Khoulaiz
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    # Pre-releases (tags like v1.0.0-alpha) don't update the cask.
+    skip_upload: auto
+    caveats: |
+      Linkz reads its settings from ~/.config/linkz/config.toml. If you have
+      none yet, create one and set linkz_file to your bookmarks file:
+        mkdir -p ~/.config/linkz
+        Linkz -exampleConfig > ~/.config/linkz/config.toml
+
+      To start Linkz at login, run:
+        "$(brew --caskroom)/linkz/{{ .Version }}/install/macosx/install.sh" "$(brew --prefix)/bin/Linkz"
+
+      After "brew upgrade", restart it with:
+        launchctl kickstart -k gui/$(id -u)/io.github.khoulaiz.linkz
+    # Stops Linkz and removes the LaunchAgent that install.sh added.
+    uninstall:
+      launchctl: [io.github.khoulaiz.linkz]
+    hooks:
+      post:
+        # Linkz is not notarized; without this, macOS refuses to start it.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/Linkz"]
+          end
+
 changelog:
   sort: asc
   filters:

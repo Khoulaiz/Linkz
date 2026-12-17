@@ -101,13 +101,23 @@ By default, only your own computer can reach Linkz. If you turn on `bindExtern`,
 
 ## Start at login (macOS)
 
-Copy the program to `~/bin/Linkz`, set `linkz_file` in the config file, and run the script from the archive or the repository:
+First set `linkz_file` in the [config file](#configuration).
+
+If you installed Linkz with Homebrew, run:
 
 ```bash
-./install/macosx/install.sh
+"$(brew --caskroom)/linkz/$(brew list --cask --versions linkz | cut -d' ' -f2)/install/macosx/install.sh" "$(brew --prefix)/bin/Linkz"
 ```
 
-After you replace the program with a newer version, run `./install/macosx/restart.sh`.
+`brew info --cask linkz` shows this command too. After `brew upgrade`, restart Linkz with `launchctl kickstart -k gui/$(id -u)/io.github.khoulaiz.linkz`. `brew uninstall linkz` also removes the autostart.
+
+Otherwise, run the script from the archive or the repository, with the path to the program:
+
+```bash
+./install/macosx/install.sh ~/bin/Linkz
+```
+
+Without a path, it uses the `Linkz` it finds on your PATH, or else `~/bin/Linkz`. After you replace the program with a newer version, run `./install/macosx/restart.sh`.
 
 ## Building from source
 
