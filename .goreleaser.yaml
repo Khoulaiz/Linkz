@@ -76,24 +76,53 @@ homebrew_casks:
 
       To start Linkz at login on macOS, run:
         "$(brew --caskroom)/linkz/{{ .Version }}/install/macosx/install.sh" "$(brew --prefix)/bin/Linkz"
-      After "brew upgrade", restart it with:
-        launchctl kickstart -k gui/$(id -u)/io.github.khoulaiz.linkz
+      "brew upgrade" restarts it with the new version.
 
       To start Linkz at login on Linux, run:
         "$(brew --caskroom)/linkz/{{ .Version }}/install/linux/install.sh" "$(brew --prefix)/bin/Linkz"
-      After "brew upgrade", restart it with:
-        systemctl --user restart linkz.service
+      "brew upgrade" restarts it with the new version.
       Before "brew uninstall", remove it with:
         "$(brew --caskroom)/linkz/{{ .Version }}/install/linux/uninstall.sh"
     # Stops Linkz and removes the LaunchAgent that install.sh added.
     uninstall:
       launchctl: [io.github.khoulaiz.linkz]
     hooks:
+      pre:
+        # An upgrade or reinstall first runs the uninstall of the installed
+        # version, whose launchctl stanza stops Linkz and deletes the
+        # LaunchAgent. Keep a copy, so the install below can put it back.
+        # Ruby, not steps: steps run in a sandbox that cannot read the home.
+        uninstall: |
+          if OS.mac?
+            plist = Pathname("#{Dir.home}/Library/LaunchAgents/io.github.khoulaiz.linkz.plist")
+            saved = Pathname("#{Dir.home}/Library/Caches/linkz/io.github.khoulaiz.linkz.plist")
+            if plist.exist?
+              saved.dirname.mkpath
+              FileUtils.cp plist, saved
+            end
+          end
       post:
-        # Linkz is not notarized; without this, macOS refuses to start it.
-        install_steps: |
-          on_macos do
-            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/Linkz"]
+        # Linkz is not notarized; without the xattr call, macOS refuses to
+        # start it. After an upgrade it restarts Linkz with the new version:
+        # on macOS it puts back the LaunchAgent saved above and starts it; a
+        # copy older than an hour is from a real uninstall, so it is only
+        # deleted. GoReleaser writes install or install_steps, not both.
+        install: |
+          if OS.mac?
+            system_command "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "#{staged_path}/Linkz"]
+            plist = Pathname("#{Dir.home}/Library/LaunchAgents/io.github.khoulaiz.linkz.plist")
+            saved = Pathname("#{Dir.home}/Library/Caches/linkz/io.github.khoulaiz.linkz.plist")
+            if saved.exist?
+              restore = Time.now - saved.mtime < 3600 && !plist.exist?
+              FileUtils.cp saved, plist if restore
+              saved.delete
+              if restore
+                system_command "/bin/launchctl", args: ["bootstrap", "gui/#{Process.uid}", plist.to_s], must_succeed: false
+              end
+            end
+          elsif (systemctl = which("systemctl"))
+            # systemd keeps running the old file; try-restart only restarts a running service.
+            system_command systemctl, args: ["--user", "try-restart", "linkz.service"], must_succeed: false, print_stderr: false
           end
 
 changelog:

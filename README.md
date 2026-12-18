@@ -165,7 +165,7 @@ If you installed Linkz with Homebrew, run:
 "$(brew --caskroom)/linkz/$(brew list --cask --versions linkz | cut -d' ' -f2)/install/macosx/install.sh" "$(brew --prefix)/bin/Linkz"
 ```
 
-`brew info --cask linkz` shows this command too. After `brew upgrade`, restart Linkz with `launchctl kickstart -k gui/$(id -u)/io.github.khoulaiz.linkz`. `brew uninstall linkz` also removes the autostart.
+`brew info --cask linkz` shows this command too. `brew upgrade` restarts Linkz with the new version. `brew uninstall linkz` also removes the autostart.
 
 Otherwise, run the script from the archive or the repository:
 
