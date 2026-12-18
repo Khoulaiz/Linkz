@@ -99,9 +99,11 @@ Good to know:
 
 By default, only your own computer can reach Linkz. If you turn on `bindExtern`, set a `password` too. Linkz uses plain HTTP, so anyone who can read the network traffic can see your bookmarks. Only use it in a network you trust.
 
-## Start at login (macOS)
+## Start at login
 
-First set `linkz_file` in the [config file](#configuration).
+First set `linkz_file` in the [config file](#configuration). Each system has its own scripts in the `install` folder of the archive. Each `install` script takes the path to the program. Without a path, it uses the `Linkz` it finds on your PATH, or else `~/bin/Linkz` (on Windows: the `Linkz.exe` in the unpacked archive). Running it again replaces the earlier setup.
+
+### macOS
 
 If you installed Linkz with Homebrew, run:
 
@@ -111,13 +113,45 @@ If you installed Linkz with Homebrew, run:
 
 `brew info --cask linkz` shows this command too. After `brew upgrade`, restart Linkz with `launchctl kickstart -k gui/$(id -u)/io.github.khoulaiz.linkz`. `brew uninstall linkz` also removes the autostart.
 
-Otherwise, run the script from the archive or the repository, with the path to the program:
+Otherwise, run the script from the archive or the repository:
 
 ```bash
 ./install/macosx/install.sh ~/bin/Linkz
 ```
 
-Without a path, it uses the `Linkz` it finds on your PATH, or else `~/bin/Linkz`. After you replace the program with a newer version, run `./install/macosx/restart.sh`.
+It adds a LaunchAgent. After you replace the program with a newer version, run `./install/macosx/restart.sh`. The log is `~/Library/Logs/io.github.khoulaiz.linkz.log`.
+
+### Linux (Ubuntu, Debian, Linux Mint)
+
+```bash
+./install/linux/install.sh ~/bin/Linkz
+```
+
+It adds the systemd user service `linkz.service`, which starts when you log in. This works on every distribution with systemd. After you replace the program, run `./install/linux/restart.sh`. The log is `~/.local/state/linkz/linkz.log`. To remove it, run `./install/linux/uninstall.sh`.
+
+To start Linkz when the computer boots, before anyone logs in (for example on a server), run this once:
+
+```bash
+sudo loginctl enable-linger "$USER"
+```
+
+### FreeBSD
+
+```bash
+./install/freebsd/install.sh ~/bin/Linkz
+```
+
+It adds an `@reboot` line to your crontab, so Linkz starts when the computer boots. `daemon(8)` runs it in the background and restarts it when it stops. After you replace the program, run `./install/freebsd/restart.sh`. The log is `~/.local/state/linkz/linkz.log`. To remove it, run `./install/freebsd/uninstall.sh`.
+
+### Windows
+
+In PowerShell, in the unpacked archive:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File install\windows\install.ps1
+```
+
+It adds `Linkz` to the programs that start when you log in (the `Run` key in the registry; no administrator rights needed). Linkz runs without a window. After you replace the program, run `restart.ps1` from the same folder the same way. To remove it, run `uninstall.ps1`. The log is `%LOCALAPPDATA%\linkz\linkz.log`. Linkz reads its config from `%USERPROFILE%\.config\linkz\config.toml`.
 
 ## Building from source
 

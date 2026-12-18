@@ -1,0 +1,37 @@
+# systemd user service that starts Linkz when you log in. Works on Ubuntu,
+# Debian, Linux Mint and other distributions with systemd. Linkz reads
+# everything from ~/.config/linkz/config.toml (see "Linkz -exampleConfig");
+# set at least linkz_file there.
+#
+# install.sh, restart.sh and uninstall.sh in this directory do the steps below.
+# install.sh also replaces %h/bin/Linkz below with where Linkz is, for example
+# /home/linuxbrew/.linuxbrew/bin/Linkz.
+#
+# Install by hand, for Linkz in ~/bin:
+#   mkdir -p ~/.config/systemd/user ~/.local/state/linkz
+#   cp linkz.service ~/.config/systemd/user/
+#   systemctl --user daemon-reload
+#   systemctl --user enable --now linkz.service
+#
+# Uninstall:
+#   systemctl --user disable --now linkz.service
+#   rm ~/.config/systemd/user/linkz.service
+#
+# Output and errors go to ~/.local/state/linkz/linkz.log; install.sh creates
+# its folder.
+
+[Unit]
+Description=Linkz bookmark server
+Documentation=https://github.com/Khoulaiz/Linkz
+
+[Service]
+# %h is your home directory.
+ExecStart="%h/bin/Linkz"
+# Not the journal: Debian keeps no journal of its own for each user.
+StandardOutput=append:%h/.local/state/linkz/linkz.log
+StandardError=inherit
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -74,11 +74,17 @@ homebrew_casks:
         mkdir -p ~/.config/linkz
         Linkz -exampleConfig > ~/.config/linkz/config.toml
 
-      To start Linkz at login, run:
+      To start Linkz at login on macOS, run:
         "$(brew --caskroom)/linkz/{{ .Version }}/install/macosx/install.sh" "$(brew --prefix)/bin/Linkz"
-
       After "brew upgrade", restart it with:
         launchctl kickstart -k gui/$(id -u)/io.github.khoulaiz.linkz
+
+      To start Linkz at login on Linux, run:
+        "$(brew --caskroom)/linkz/{{ .Version }}/install/linux/install.sh" "$(brew --prefix)/bin/Linkz"
+      After "brew upgrade", restart it with:
+        systemctl --user restart linkz.service
+      Before "brew uninstall", remove it with:
+        "$(brew --caskroom)/linkz/{{ .Version }}/install/linux/uninstall.sh"
     # Stops Linkz and removes the LaunchAgent that install.sh added.
     uninstall:
       launchctl: [io.github.khoulaiz.linkz]
