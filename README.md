@@ -6,7 +6,7 @@ Linkz is a small bookmark server that runs on your own computer. It shows your b
 
 Browsers keep bookmarks to themselves. If you use more than one browser or more than one computer, your bookmarks end up in several places, or in the account of a browser vendor.
 
-Linkz keeps them in a single file that belongs to you. Every computer runs its own Linkz server, and they share that one file. There is no central server and no account.
+Linkz keeps them in a single file that belongs to you. Every computer runs its own Linkz server, and they share that one file. There is no central server and no account. You can share the same Linkz server for different browser vendors on your machine. I, for example, need this for development purposes.
 
 ## Goals
 
@@ -19,18 +19,68 @@ Linkz keeps them in a single file that belongs to you. Every computer runs its o
 
 ## Getting started
 
-Download the archive for your system from the [releases page](https://github.com/Khoulaiz/Linkz/releases) and unpack it, or [build Linkz yourself](#building-from-source). There are builds for macOS, Linux, Windows and FreeBSD.
-
-The macOS builds are not notarized by Apple. If macOS blocks the program, you can allow it in System Settings under Privacy & Security.
-
-Create a bookmarks file and start Linkz with it:
+### Install with Homebrew (macOS and Linux)
 
 ```bash
-./Linkz -exampleLinkz > linkz.json
-./Linkz linkz.json
+brew install --cask khoulaiz/tap/linkz
 ```
 
-Then open <http://localhost:8888/ui/>.
+Update it with `brew upgrade linkz`. `brew info --cask linkz` shows how to [start Linkz at login](#start-at-login).
+
+Try it with the example bookmarks file:
+
+```bash
+Linkz -exampleLinkz > linkz.json
+Linkz linkz.json
+```
+
+Then open <http://localhost:8888/ui/>. To start with your own bookmarks, see [Bring your bookmarks](#bring-your-bookmarks).
+
+### Other ways to install
+
+Download the archive for your system from the [releases page](https://github.com/Khoulaiz/Linkz/releases) and unpack it, or [build Linkz yourself](#building-from-source). There are builds for macOS, Linux, Windows and FreeBSD.
+
+The macOS builds are not notarized by Apple. If macOS blocks the program, you can allow it in System Settings under Privacy & Security. Homebrew does this for you.
+
+Then start Linkz from the unpacked folder, as above, with `./Linkz` instead of `Linkz`.
+
+### Bring your bookmarks
+
+Linkz cannot import browser bookmarks itself, but an AI chat can turn them into a Linkz file for you:
+
+1. Export the bookmarks from your browser. In Chrome, Edge, Brave and other Chrome based browsers, open the bookmark manager (`chrome://bookmarks`), click the menu with the three dots and choose **Export bookmarks**. You get an HTML file. Firefox and Safari have an export too.
+2. Save the schema of the Linkz file. It describes the format exactly:
+
+   ```bash
+   Linkz -schema > linkz-schema.json
+   ```
+
+3. Give both files to an AI chat, with the prompt below.
+4. Save the answer as `linkz.json` and start Linkz with it. If the file does not match the schema, Linkz names the line and the problem; give that message back to the AI to fix it.
+
+The export holds all your bookmarks. Check what you share before you upload it to an online AI.
+
+A prompt that should work:
+
+```text
+Attached are two files: an export of my browser bookmarks (bookmarks.html)
+and a JSON schema (linkz-schema.json). Convert the bookmarks into one JSON
+file that is valid against that schema.
+
+- Keep my folders and their order. A folder is a bookmark with "children";
+  keep empty folders as "children": [].
+- Copy each bookmark's title and URL exactly as they are.
+- Convert ADD_DATE (seconds since 1970) to "created_at" as an RFC 3339 time
+  in UTC, for example 2024-01-02T03:04:05Z. Leave it out if there is none.
+- Leave out "guid"; Linkz adds it.
+- Drop the browser's top folders like "Bookmarks bar" or "Other bookmarks"
+  and put what they hold at the top level, unless I say otherwise.
+- Optionally add a few short lowercase "tags" per bookmark that would help me
+  find it by search; use the same tag for the same topic everywhere.
+
+Answer with the JSON only, without explanations, so I can save it as
+linkz.json.
+```
 
 ### Make it your new tab page
 
