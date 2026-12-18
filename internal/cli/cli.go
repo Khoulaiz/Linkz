@@ -10,6 +10,7 @@ import (
 	iofs "io/fs"
 	"log/slog"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
@@ -78,6 +79,9 @@ type options struct {
 	// activeConfig is the absolute path of the config file that was read,
 	// or empty if none was. It is set by parseArgs.
 	activeConfig string
+	// portArg and bindExternArg tell that -port and -bindExtern were given
+	// on the command line, so they win over the config file. Set by parseArgs.
+	portArg, bindExternArg bool
 }
 
 // FormatVersion returns "version (commit)", or only version if the commit is
@@ -293,23 +297,28 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 			if err != nil {
 				return err
 			}
+			settings, err := newConfigSettings(opts, posArgs)
+			if err != nil {
+				return err
+			}
 			if err := writeSummary(stdout, opts.activeConfig, loaded, uiURL(uint16(opts.port))); err != nil {
 				return err
 			}
 			// Ends with ctx, when the server stops.
 			go bookmarks.Watch(ctx, opts.pollInterval, logger)
-			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, opts.writePassword, bookmarks, logger)
+			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, opts.writePassword, bookmarks, settings, logger)
 		},
 	}
 }
 
 // serve runs the web server on port until ctx is cancelled. bookmarks is
-// served under /data and changed through the API (see server.NewHandler). Unless bindExtern is
+// served under /data and changed through the API (see server.NewHandler),
+// settings under server.SettingsPath. Unless bindExtern is
 // set, the server listens on localhost only and rejects requests for other
 // host names; with bindExtern it listens on all interfaces. A non-empty
 // password requires HTTP Digest auth for every request, a non-empty
 // writePassword for every change (see server.DigestAuth).
-func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, bookmarks server.Bookmarks, logger *slog.Logger) error {
+func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, bookmarks server.Bookmarks, settings server.Settings, logger *slog.Logger) error {
 	host := "localhost"
 	if bindExtern {
 		host = ""
@@ -324,7 +333,10 @@ func serve(ctx context.Context, port uint16, bindExtern bool, password, writePas
 	if err != nil {
 		return fmt.Errorf("load frontend: %w", err)
 	}
-	handler := server.NewHandler(bookmarks, ui, logger)
+	mux := http.NewServeMux()
+	mux.Handle(server.SettingsPath, server.NewSettingsHandler(settings, logger))
+	mux.Handle("/", server.NewHandler(bookmarks, ui, logger))
+	var handler http.Handler = mux
 	if password != "" || writePassword != "" {
 		handler = server.DigestAuth(password, writePassword, logger)(handler)
 	}
@@ -353,9 +365,9 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 				opts.writePassword = value
 				return nil
 			case "poll_interval":
-				d, err := time.ParseDuration(value)
-				if err != nil || d < 0 {
-					return fmt.Errorf("%w: poll_interval = %q, want a duration like \"5s\" or \"0\" to turn polling off", ErrInvalidConfigValue, value)
+				d, err := parsePollInterval(value)
+				if err != nil {
+					return err
 				}
 				opts.pollInterval = d
 				return nil
@@ -393,6 +405,18 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 		}
 	}
 
+	// Parse the command line alone to learn which flags it sets.
+	var argOpts options
+	argCmd := newCommand(&argOpts, "", io.Discard, slog.New(slog.DiscardHandler))
+	if err := argCmd.Parse(args); err != nil {
+		return err
+	}
+	for name, isSet := range map[string]*bool{"port": &opts.portArg, "bindExtern": &opts.bindExternArg} {
+		if f, ok := argCmd.Flags.GetFlag(name); ok {
+			*isSet = f.IsSet()
+		}
+	}
+
 	// Remember which config file was read; the default may be absent.
 	resolved, err := absPath(opts.configPath)
 	if err != nil {
@@ -406,6 +430,15 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 	}
 
 	return nil
+}
+
+// parsePollInterval parses the poll_interval setting.
+func parsePollInterval(value string) (time.Duration, error) {
+	d, err := time.ParseDuration(value)
+	if err != nil || d < 0 {
+		return 0, fmt.Errorf("%w: poll_interval = %q, want a duration like \"5s\" or \"0\" to turn polling off", ErrInvalidConfigValue, value)
+	}
+	return d, nil
 }
 
 // expandHomeFS is an fs.FS that opens files from the OS filesystem after

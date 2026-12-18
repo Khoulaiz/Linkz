@@ -1,0 +1,217 @@
+package cli
+
+import (
+	"bytes"
+	"cmp"
+	"errors"
+	"fmt"
+	iofs "io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
+	"sync"
+
+	"github.com/pelletier/go-toml/v2"
+	"github.com/peterbourgon/ff/v4/fftoml"
+
+	"linkz/internal/linkz"
+	"linkz/internal/server"
+)
+
+// settingsKeys are the config file keys the settings dialog writes, in the
+// order new ones are added to the file.
+var settingsKeys = []string{"linkz_file", "linkz_password", "poll_interval", "bindExtern", "password", "write_password"}
+
+// configSettings is the config file behind the settings dialog (see
+// server.Settings). It is safe for concurrent use.
+type configSettings struct {
+	// path is the absolute path of the config file, which may not exist.
+	path string
+	port uint16
+	// overrides is the SettingsView field; it is never changed.
+	overrides map[string]string
+	// argFile is the linkz file given as argument, or "" to use linkz_file.
+	argFile string
+
+	mu sync.Mutex // serializes SaveSettings
+}
+
+// newConfigSettings returns the settings for opts, as parsed from the command
+// line and the config file, and the arguments posArgs.
+func newConfigSettings(opts *options, posArgs []string) (*configSettings, error) {
+	path, err := absPath(opts.configPath)
+	if err != nil {
+		return nil, fmt.Errorf("config file: %w", err)
+	}
+	s := &configSettings{path: path, port: uint16(opts.port), overrides: map[string]string{}}
+	if opts.portArg {
+		s.overrides["port"] = "-port"
+	}
+	if opts.bindExternArg {
+		s.overrides["bindExtern"] = "-bindExtern"
+	}
+	if len(posArgs) == 1 {
+		s.argFile = posArgs[0]
+		s.overrides["linkz_file"] = posArgs[0]
+	}
+	return s, nil
+}
+
+// Settings implements server.Settings.
+func (s *configSettings) Settings() (server.SettingsView, error) {
+	data, _, err := readConfigFile(s.path)
+	if err != nil {
+		return server.SettingsView{}, err
+	}
+	return s.view(data)
+}
+
+// SaveSettings implements server.Settings. It refuses settings Linkz could
+// not start with, such as a linkz_password that does not open the linkz file.
+func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, error) {
+	c.LinkzFile = strings.TrimSpace(c.LinkzFile)
+	c.PollInterval = strings.TrimSpace(c.PollInterval)
+	if c.PollInterval != "" {
+		if _, err := parsePollInterval(c.PollInterval); err != nil {
+			return server.SettingsView{}, fmt.Errorf("%w: %w", server.ErrInvalidSettings, err)
+		}
+	}
+	if err := checkLinkzFile(cmp.Or(s.argFile, c.LinkzFile), c.LinkzPassword); err != nil {
+		return server.SettingsView{}, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, perm, err := readConfigFile(s.path)
+	if err != nil {
+		return server.SettingsView{}, err
+	}
+	data, err = setConfigValues(data, map[string]any{
+		"linkz_file":     c.LinkzFile,
+		"linkz_password": c.LinkzPassword,
+		"poll_interval":  c.PollInterval,
+		"bindExtern":     c.BindExtern,
+		"password":       c.Password,
+		"write_password": c.WritePassword,
+	})
+	if err != nil {
+		return server.SettingsView{}, err
+	}
+	// Writing through a link would replace the link by a file.
+	target := s.path
+	if resolved, err := filepath.EvalSymlinks(s.path); err == nil {
+		target = resolved
+	}
+	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+		return server.SettingsView{}, fmt.Errorf("create config directory: %w", err)
+	}
+	if err := replaceFile(target, data, perm); err != nil {
+		return server.SettingsView{}, fmt.Errorf("write config file: %w", err)
+	}
+	return s.view(data)
+}
+
+// view returns the SettingsView for the config file contents data.
+func (s *configSettings) view(data []byte) (server.SettingsView, error) {
+	v := map[string]string{}
+	err := fftoml.Parse(bytes.NewReader(data), func(name, value string) error {
+		v[name] = value
+		return nil
+	})
+	if err != nil {
+		return server.SettingsView{}, fmt.Errorf("read config file %s: %w", s.path, err)
+	}
+	return server.SettingsView{
+		Path:      s.path,
+		Port:      s.port,
+		Overrides: s.overrides,
+		Config: server.Config{
+			LinkzFile:     v["linkz_file"],
+			LinkzPassword: v["linkz_password"],
+			PollInterval:  v["poll_interval"],
+			BindExtern:    v["bindExtern"] == "true",
+			Password:      v["password"],
+			WritePassword: v["write_password"],
+		},
+	}, nil
+}
+
+// checkLinkzFile returns an error wrapping server.ErrInvalidSettings unless
+// the linkz file at path can be read and parsed with password.
+func checkLinkzFile(path, password string) error {
+	if path == "" {
+		return fmt.Errorf("%w: linkz_file is needed, as no linkz file is given on the command line", server.ErrInvalidSettings)
+	}
+	resolved, _, data, _, err := readLinkzFile(path, password)
+	if err != nil {
+		return fmt.Errorf("%w: %w", server.ErrInvalidSettings, err)
+	}
+	if _, err := linkz.Parse(resolved, data); err != nil {
+		return fmt.Errorf("%w: parse linkz file: %w", server.ErrInvalidSettings, err)
+	}
+	return nil
+}
+
+// readConfigFile returns the contents and permissions of the config file at
+// path; a missing file is empty, with permissions for a new one.
+func readConfigFile(path string) ([]byte, iofs.FileMode, error) {
+	info, err := os.Stat(path)
+	if errors.Is(err, iofs.ErrNotExist) {
+		// It holds passwords.
+		return nil, 0o600, nil
+	}
+	if err != nil {
+		return nil, 0, fmt.Errorf("read config file: %w", err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, 0, fmt.Errorf("read config file: %w", err)
+	}
+	return data, info.Mode().Perm(), nil
+}
+
+// setConfigValues returns the config file contents data with the settingsKeys
+// set to values: a line "key = value" replaces the first line that sets key,
+// or is added at the end. An empty string or false removes the key, so the
+// default applies. Comments and other lines stay as they are.
+//
+// shortcut: works line by line, so a value spread over several lines (a TOML
+// multi-line string) is not removed whole; the dialog never writes one.
+func setConfigValues(data []byte, values map[string]any) ([]byte, error) {
+	lines := strings.SplitAfter(string(data), "\n")
+	if lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	for _, key := range settingsKeys {
+		value := values[key]
+		var line string
+		if value != "" && value != false {
+			b, err := toml.Marshal(map[string]any{key: value})
+			if err != nil {
+				return nil, fmt.Errorf("encode %s: %w", key, err)
+			}
+			line = string(b)
+		}
+		re := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(key) + `\s*=`)
+		kept := lines[:0]
+		for _, l := range lines {
+			if !re.MatchString(l) {
+				kept = append(kept, l)
+				continue
+			}
+			if line != "" {
+				kept = append(kept, line)
+				line = ""
+			}
+		}
+		lines = kept
+		if line != "" {
+			if n := len(lines); n > 0 && !strings.HasSuffix(lines[n-1], "\n") {
+				lines[n-1] += "\n"
+			}
+			lines = append(lines, line)
+		}
+	}
+	return []byte(strings.Join(lines, "")), nil
+}

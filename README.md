@@ -133,6 +133,8 @@ mkdir -p ~/.config/linkz
 
 Linkz checks the config file every 5 seconds and restarts with the new settings when it changed. A config file with errors is ignored, and Linkz keeps running with the settings it has.
 
+You can also change the settings in the web page: the gear button in the top right corner opens them, and it shows where the config file is. Only users who may change bookmarks see it. Saving writes the config file, so Linkz restarts with it. The port can only be changed in the file or with `-port`.
+
 `Linkz -help` lists the command line flags.
 
 ## Sharing the file between computers

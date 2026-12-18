@@ -13,6 +13,7 @@
 	import SearchField from '#lib/components/SearchField.svelte';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
 	import BookmarkletDialog from '#lib/components/BookmarkletDialog.svelte';
+	import SettingsDialog from '#lib/components/SettingsDialog.svelte';
 	import SortToggle from '#lib/components/SortToggle.svelte';
 	import FolderDrawer from '#lib/components/FolderDrawer.svelte';
 	import type { LayoutProps } from './$types';
@@ -82,6 +83,10 @@
 				{#if mounted}
 					<BookmarkletDialog />
 					<AppearanceControls />
+					{#if linkzData.write}
+						<!-- Settings hold the passwords, so only writers see them. -->
+						<SettingsDialog />
+					{/if}
 				{/if}
 			</AppBar.Trail>
 		</AppBar.Toolbar>

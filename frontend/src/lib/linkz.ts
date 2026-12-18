@@ -459,3 +459,40 @@ export function addTag(text: string, tag: string): string {
 	if (words.some((w) => w.toLowerCase() === word.toLowerCase())) return text;
 	return [...words, word].join(' ');
 }
+
+/** Config holds the config file settings the settings dialog changes; "" means unset. */
+export interface Config {
+	linkz_file: string;
+	linkz_password: string;
+	poll_interval: string;
+	bindExtern: boolean;
+	password: string;
+	write_password: string;
+}
+
+/** Settings is what GET /settings answers. */
+export interface Settings {
+	/** path is the config file; it may not exist yet. */
+	path: string;
+	/** port the server runs on; changed only in the config file or with -port. */
+	port: number;
+	config: Config;
+	/** overrides maps config keys to the command-line flag or argument that wins over them now. */
+	overrides: Record<string, string>;
+}
+
+/** loadSettings fetches the config file settings; only users who may write get them. */
+export async function loadSettings(fetchFn: typeof fetch = fetch): Promise<Settings> {
+	const res = await fetchFn('/settings');
+	const answer = (await res.json().catch(() => undefined)) as
+		(Settings & { error?: string }) | undefined;
+	if (!res.ok || !answer) {
+		throw new Error(answer?.error ?? `loading /settings failed: ${res.status} ${res.statusText}`);
+	}
+	return answer;
+}
+
+/** saveSettings writes config to the config file and returns the settings then. */
+export function saveSettings(config: Config, fetchFn: typeof fetch = fetch): Promise<Settings> {
+	return post('/settings', config, fetchFn);
+}

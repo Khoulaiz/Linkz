@@ -21,6 +21,8 @@ import {
 	links,
 	isFolder,
 	loadAccess,
+	loadSettings,
+	saveSettings,
 	loadLinkz,
 	matches,
 	moveBookmark,
@@ -633,5 +635,39 @@ describe('sortLinks', () => {
 	it('keeps the input as it is', () => {
 		sortLinks(links, 'title-desc');
 		expect(titles(links)[0]).toBe('beta');
+	});
+});
+
+describe('settings', () => {
+	const config = {
+		linkz_file: '~/l.json',
+		linkz_password: '',
+		poll_interval: '',
+		bindExtern: false,
+		password: '',
+		write_password: ''
+	};
+	const settings = { path: '/c.toml', port: 8888, config, overrides: {} };
+
+	it('loads and saves the config', async () => {
+		let request: Request | undefined;
+		const fetchFn = async (input: RequestInfo | URL, init?: RequestInit) => {
+			request = new Request(new URL(String(input), 'http://x'), init);
+			return Response.json(settings);
+		};
+
+		await expect(loadSettings(fetchFn as typeof fetch)).resolves.toEqual(settings);
+		expect(request?.method).toBe('GET');
+		await expect(saveSettings(config, fetchFn as typeof fetch)).resolves.toEqual(settings);
+		expect(request?.method).toBe('POST');
+		expect(new URL(request!.url).pathname).toBe('/settings');
+		await expect(request!.json()).resolves.toEqual(config);
+	});
+
+	it("shows the server's error", async () => {
+		const fetchFn = async () => Response.json({ error: 'sign in first' }, { status: 403 });
+
+		await expect(loadSettings(fetchFn as typeof fetch)).rejects.toThrow('sign in first');
+		await expect(saveSettings(config, fetchFn as typeof fetch)).rejects.toThrow('sign in first');
 	});
 });
