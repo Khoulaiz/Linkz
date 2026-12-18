@@ -154,7 +154,7 @@ func rewriteLinkzFile(path string, f *linkz.File, perm iofs.FileMode, key *vault
 }
 
 // ErrLinkzFileChanged is returned when a change cannot be saved because the
-// linkz file was changed on disk after linkz read it.
+// linkz file was changed on disk after linkz read it and cannot be read now.
 var ErrLinkzFileChanged = fmt.Errorf("%w: the linkz file was changed on disk; try again once it is reloaded", server.ErrConflict)
 
 // fileStamp is what polling compares to notice a changed file: size and
@@ -173,10 +173,14 @@ func stampOf(info iofs.FileInfo, err error) fileStamp {
 }
 
 // store is the served linkz file; changes are written back to disk, and
-// changes made by others are read in by Poll. It is safe for concurrent use.
+// changes made by others are merged in by Poll (see linkz.Merge). It is safe
+// for concurrent use.
 type store struct {
-	mu       sync.Mutex // guards loaded, data and seen
-	loaded   *loadedFile
+	mu     sync.Mutex // guards loaded, base, data and seen
+	loaded *loadedFile
+	// base is the linkz file as last read from disk; changes made since are
+	// ours, for linkz.Merge.
+	base     *linkz.File
 	data     []byte // loaded.File as JSON
 	password string // linkz_password, for reloading the file
 	// seen is the file as Poll last saw it; Poll acts when it changes.
@@ -194,6 +198,7 @@ func newStore(loaded *loadedFile, password string) (*store, error) {
 	}
 	return &store{
 		loaded:   loaded,
+		base:     loaded.File,
 		data:     data,
 		password: password,
 		seen:     fileStamp{size: loaded.Size, modTime: loaded.ModTime},
@@ -246,10 +251,12 @@ func (s *store) Watch(ctx context.Context, interval time.Duration, logger *slog.
 }
 
 // Poll checks whether the linkz file changed on disk since it was last read,
-// written or polled. If so, it reads the file again (see loadLinkzFile) and
-// sends server.EventReload to subscribers, or server.EventWarning if the
-// file cannot be read; the served bookmarks then stay as they were, and
-// changes are refused until the file can be read again.
+// written or polled. If so, it reads the file again (see loadLinkzFile),
+// merges the served bookmarks into it (see linkz.Merge), writes the result
+// back if that adds anything, and sends server.EventReload to subscribers.
+// It sends server.EventWarning if the file cannot be read; the served
+// bookmarks then stay as they were, and changes are refused until the file
+// can be read again.
 func (s *store) Poll(logger *slog.Logger) {
 	s.mu.Lock()
 	path := s.loaded.Path
@@ -261,14 +268,15 @@ func (s *store) Poll(logger *slog.Logger) {
 	s.seen = cur
 	// shortcut: holds mu while reading, which with linkz_password includes
 	// deriving the key (a fraction of a second); fine for one user.
-	loaded, err := loadLinkzFile(path, s.password)
-	var data []byte
+	loaded, merged, err := s.merge(s.loaded.File)
+	var wrote bool
+	var writeErr error
 	if err == nil {
-		data, err = jsonv2.Marshal(loaded.File)
-	}
-	if err == nil {
-		s.loaded, s.data = loaded, data
-		s.seen = fileStamp{size: loaded.Size, modTime: loaded.ModTime}
+		var data []byte
+		if data, err = jsonv2.Marshal(merged); err == nil && !bytes.Equal(data, s.data) {
+			writeErr = s.write(merged)
+			wrote = writeErr == nil
+		}
 	}
 	s.mu.Unlock()
 
@@ -277,10 +285,19 @@ func (s *store) Poll(logger *slog.Logger) {
 		s.send(server.Event{Type: server.EventWarning, Message: fmt.Sprintf("The linkz file was changed on disk but cannot be read; changes are not saved until it is fixed. %v", err)})
 		return
 	}
+	if writeErr != nil {
+		logger.Warn("cannot save the merged linkz file; serving it as it is on disk", "path", path, "err", writeErr)
+		s.send(server.Event{Type: server.EventWarning, Message: fmt.Sprintf("The linkz file was changed on disk; your changes could not be merged into it. %v", writeErr)})
+	}
 	if loaded.RewriteErr != nil {
 		logger.Warn("serving reloaded bookmarks without saving the repairs", "err", loaded.RewriteErr)
 	}
-	logger.Info("linkz file changed on disk, reloaded", "path", path)
+	switch {
+	case wrote:
+		logger.Info("linkz file changed on disk, merged and saved", "path", path)
+	case writeErr == nil:
+		logger.Info("linkz file changed on disk, reloaded", "path", path)
+	}
 	s.send(server.Event{Type: server.EventReload})
 }
 
@@ -424,12 +441,46 @@ func (s *store) save(f *linkz.File) error {
 		return fmt.Errorf("save linkz file: %w", err)
 	}
 	if !info.ModTime().Equal(s.loaded.ModTime) || info.Size() != s.loaded.Size {
-		return ErrLinkzFileChanged
+		// Changed on disk, e.g. by another computer sharing the file.
+		if _, f, err = s.merge(f); err != nil {
+			return fmt.Errorf("%w: %w", ErrLinkzFileChanged, err)
+		}
+		// Other pages show the bookmarks from the disk now.
+		defer s.send(server.Event{Type: server.EventReload})
+	}
+	return s.write(f)
+}
+
+// merge reads the linkz file from disk, serves it from now on and returns it
+// with ours merged into it (see linkz.Merge); ours is not written. Callers
+// hold mu.
+func (s *store) merge(ours *linkz.File) (*loadedFile, *linkz.File, error) {
+	theirs, err := loadLinkzFile(s.loaded.Path, s.password)
+	if err != nil {
+		return nil, nil, err
+	}
+	data, err := jsonv2.Marshal(theirs.File)
+	if err != nil {
+		return nil, nil, fmt.Errorf("encode linkz file: %w", err)
+	}
+	merged := linkz.Merge(s.base, ours, theirs.File)
+	s.loaded, s.base, s.data = theirs, theirs.File, data
+	s.seen = fileStamp{size: theirs.Size, modTime: theirs.ModTime}
+	return theirs, merged, nil
+}
+
+// write writes f as the linkz file and makes it the served one. Callers hold
+// mu.
+func (s *store) write(f *linkz.File) error {
+	data, err := jsonv2.Marshal(f)
+	if err != nil {
+		return fmt.Errorf("encode linkz file: %w", err)
 	}
 	if err := rewriteLinkzFile(s.loaded.Path, f, s.loaded.Perm, s.loaded.Key); err != nil {
 		return err
 	}
-	if info, err = os.Stat(s.loaded.Path); err != nil {
+	info, err := os.Stat(s.loaded.Path)
+	if err != nil {
 		return fmt.Errorf("save linkz file: %w", err)
 	}
 	s.loaded.ModTime, s.loaded.Size = info.ModTime(), info.Size()

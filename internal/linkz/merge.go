@@ -1,0 +1,160 @@
+package linkz
+
+import (
+	"bytes"
+	jsonv2 "encoding/json/v2"
+	"time"
+)
+
+// Merge combines two copies of a linkz file that were changed apart from each
+// other, for example on two computers that share the file: ours, the copy
+// linkz serves, and theirs, the copy now on disk. base is the copy linkz last
+// read from disk, which tells what changed on our side; nil means none.
+// Merge changes none of them.
+//
+// Bookmarks are matched by GUID:
+//   - In both copies, the one with the newer UpdatedAt wins, together with
+//     where it is. Equal times pick the same copy on every computer.
+//   - New in one copy: kept.
+//   - Missing in one copy and unchanged since base in the other: deleted,
+//     so it goes. If the other copy changed it, it stays; a deleted bookmark
+//     can come back that way, as the file keeps no record of deletions.
+//
+// Folders get the children of both copies, in theirs' order first. A
+// bookmark whose folder is gone moves to the top level. When theirs already
+// holds everything, the result equals theirs.
+func Merge(base, ours, theirs *File) *File {
+	b, o, t := flatten(base), flatten(ours), flatten(theirs)
+	picks := make(map[string]node, len(t.nodes))
+	for g, tn := range t.nodes {
+		on, ok := o.nodes[g]
+		switch {
+		case ok && wins(on, tn):
+			picks[g] = on
+		case ok || !unchanged(b, tn):
+			picks[g] = tn
+		} // else deleted on our side
+	}
+	for g, on := range o.nodes {
+		if _, ok := t.nodes[g]; !ok && !unchanged(b, on) {
+			picks[g] = on
+		} // else in theirs, or deleted on their side
+	}
+
+	// Theirs' order first, then ours', so a merged copy merges into itself.
+	var order []string
+	inOrder := make(map[string]bool, len(picks))
+	for _, g := range append(t.order, o.order...) {
+		if _, ok := picks[g]; ok && !inOrder[g] {
+			inOrder[g] = true
+			order = append(order, g)
+		}
+	}
+	parent := make(map[string]string, len(picks))
+	for _, g := range order {
+		p := picks[g].parent
+		if pn, ok := picks[p]; !ok || !pn.b.IsFolder() {
+			p = ""
+		}
+		parent[g] = p
+	}
+	breakCycles(order, parent)
+
+	kids := make(map[string][]string)
+	for _, g := range order {
+		kids[parent[g]] = append(kids[parent[g]], g)
+	}
+	var build func(p string) []Bookmark
+	build = func(p string) []Bookmark {
+		out := make([]Bookmark, 0, len(kids[p]))
+		for _, g := range kids[p] {
+			bm := picks[g].b
+			if bm.IsFolder() {
+				bm.Children = build(g)
+			}
+			out = append(out, bm)
+		}
+		return out
+	}
+	return &File{Bookmarks: build(""), Unknown: theirs.Unknown}
+}
+
+// node is a bookmark without its children (a folder keeps an empty, non-nil
+// Children), with the GUID of the folder it is in, "" for the top level.
+type node struct {
+	b      Bookmark
+	parent string
+	// key is b and parent as JSON; equal keys mean an unchanged bookmark.
+	key []byte
+}
+
+type flatTree struct {
+	nodes map[string]node
+	order []string // GUIDs, depth first
+}
+
+func flatten(f *File) flatTree {
+	t := flatTree{nodes: make(map[string]node)}
+	if f == nil {
+		return t
+	}
+	var walk func(bs []Bookmark, parent string)
+	walk = func(bs []Bookmark, parent string) {
+		for _, bm := range bs {
+			children := bm.Children
+			if bm.IsFolder() {
+				bm.Children = []Bookmark{}
+			}
+			// Marshal cannot fail for a Bookmark: it holds no maps, channels
+			// or funcs, and Unknown was valid JSON when it was read.
+			key, _ := jsonv2.Marshal(struct {
+				B      Bookmark `json:"b"`
+				Parent string   `json:"p"`
+			}{bm, parent})
+			t.nodes[bm.GUID] = node{b: bm, parent: parent, key: key}
+			t.order = append(t.order, bm.GUID)
+			walk(children, bm.GUID)
+		}
+	}
+	walk(f.Bookmarks, "")
+	return t
+}
+
+// unchanged reports whether n is in base as it is.
+func unchanged(base flatTree, n node) bool {
+	bn, ok := base.nodes[n.b.GUID]
+	return ok && bytes.Equal(bn.key, n.key)
+}
+
+// wins reports whether ours replaces theirs: it is newer or, at the same
+// time, sorts first, so every computer picks the same one.
+func wins(ours, theirs node) bool {
+	if c := stamp(ours.b).Compare(stamp(theirs.b)); c != 0 {
+		return c > 0
+	}
+	return bytes.Compare(ours.key, theirs.key) < 0
+}
+
+// stamp is when b last changed: UpdatedAt, else CreatedAt.
+func stamp(b Bookmark) time.Time {
+	if b.UpdatedAt.IsZero() {
+		return b.CreatedAt
+	}
+	return b.UpdatedAt
+}
+
+// breakCycles moves a folder to the top level when following parents from
+// it loops, which two moves on different computers can cause (a into b, and
+// b into a).
+func breakCycles(order []string, parent map[string]string) {
+	for _, g := range order {
+		seen := map[string]bool{}
+		for p := g; p != ""; p = parent[p] {
+			if seen[p] {
+				parent[p] = ""
+				break
+			}
+			seen[p] = true
+		}
+	}
+}

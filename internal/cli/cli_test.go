@@ -1120,20 +1120,49 @@ func TestStoreAddTag(t *testing.T) {
 	require.ErrorIs(t, err, linkz.ErrBookmarkNotFound)
 }
 
-func TestStoreAddTagRefusesFileChangedOnDisk(t *testing.T) {
+func TestStoreAddTagMergesFileChangedOnDisk(t *testing.T) {
 	s, path := newTestStore(t, t.TempDir())
-	edited := `{"bookmarks":[{"url":"https://edited.example"}]}`
+	events, cancel := s.Subscribe()
+	defer cancel()
+	// Another computer added a bookmark.
+	edited := `{"bookmarks":[{"guid":"` + testGUID + `","url":"https://a.example","tags":["a"],"extra":1},
+		{"guid":"9m4e2mr0ui3e8a215n50","url":"https://other.example"}]}`
 	require.NoError(t, os.WriteFile(path, []byte(edited), 0o600))
 	require.NoError(t, os.Chtimes(path, time.Time{}, time.Now().Add(time.Minute)))
 
-	_, err := s.AddTag(testGUID, "b")
+	tags, err := s.AddTag(testGUID, "b")
 
-	require.ErrorIs(t, err, ErrLinkzFileChanged)
-	require.ErrorIs(t, err, server.ErrConflict)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, tags)
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
-	assert.Equal(t, edited, string(data), "the edit on disk is kept")
-	assert.Equal(t, []string{"a"}, s.loaded.File.Bookmarks[0].Tags, "the tag is not kept in memory either")
+	assert.Contains(t, string(data), "https://other.example", "the bookmark from disk is kept")
+	assert.Contains(t, string(data), `"b"`, "the new tag is saved")
+	assert.Equal(t, server.Event{Type: server.EventReload}, <-events, "other pages reload")
+}
+
+func TestStoreMergesOverwrittenFile(t *testing.T) {
+	s, path := newTestStore(t, t.TempDir())
+	logger := slog.New(slog.DiscardHandler)
+	_, err := s.AddLink("", "mine", "https://mine.example", "", nil)
+	require.NoError(t, err)
+	_, err = s.Delete(testGUID)
+	require.NoError(t, err)
+
+	// A sync tool replaces the file with the other computer's copy: it still
+	// has the deleted bookmark and adds one of its own.
+	other := `{"bookmarks":[{"guid":"` + testGUID + `","url":"https://a.example","tags":["a"],"extra":1},
+		{"guid":"9m4e2mr0ui3e8a215n50","url":"https://other.example"}]}`
+	require.NoError(t, os.WriteFile(path, []byte(other), 0o600))
+	s.Poll(logger)
+
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "https://mine.example", "the new bookmark is not lost")
+	assert.Contains(t, string(data), "https://other.example", "theirs is kept")
+	assert.NotContains(t, string(data), "https://a.example", "the deleted bookmark does not come back")
+	assert.Contains(t, string(s.JSON()), "https://mine.example", "the merge is served")
+	assert.Contains(t, string(s.JSON()), "https://other.example")
 }
 
 func TestStoreAddTagUndoesWhenWriteFails(t *testing.T) {
@@ -1382,7 +1411,8 @@ func TestStorePoll(t *testing.T) {
 	_, err = s.AddTag(testGUID, "lost")
 	require.ErrorIs(t, err, ErrLinkzFileChanged, "no change overwrites the edited file")
 
-	write(linkzJSON("two, edited elsewhere"))
+	// Newer than the own tag above, so it wins.
+	write(`{"bookmarks": [{"guid": "` + testGUID + `", "title": "two, edited elsewhere", "url": "https://example.com", "updated_at": "2099-01-01T00:00:00Z"}]}`)
 	s.Poll(logger)
 	assert.Equal(t, server.Event{Type: server.EventReload}, next())
 	assert.Contains(t, string(s.JSON()), "two, edited elsewhere")

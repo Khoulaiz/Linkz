@@ -93,7 +93,7 @@ Good to know:
 
 - **Keep the password safe.** Without it, nobody can open the file again. It is stored as plain text in `config.toml`, so don't share that file.
 - **Read an encrypted file:** `Linkz -decrypt` prints it decrypted.
-- **Changes are not merged.** If two computers change the file before it has synced, your file sharing service decides which version wins or keeps a second copy.
+- **Changes are merged.** If two computers change the file before it has synced, Linkz merges the copy on disk with its own: new bookmarks from both sides are kept, the newer change of a bookmark wins, and deleted bookmarks stay deleted. A bookmark deleted on one computer comes back if the other one changed it in the meantime. If your file sharing service keeps a second copy instead, Linkz does not read it.
 
 ## Security
 
