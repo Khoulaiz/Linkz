@@ -106,7 +106,7 @@ The profiles only set where you start: all folders are still in the same file an
 
 **Add bookmarks**
 
-- Choose **Create button** at the top of the page and drag the button you get into your bookmarks bar. Clicking it on any web page opens Linkz with the address and title filled in. If you open a folder first, the button saves to that folder.
+- Choose **Bookmarklet** at the top of the page and drag the button you get into your bookmarks bar. Clicking it on any web page opens Linkz with the address and title filled in. If you open a folder first, the button saves to that folder.
 - Drag a link onto **Add bookmark**.
 - Choose **Add bookmark** and fill in the fields.
 
