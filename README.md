@@ -131,6 +131,8 @@ mkdir -p ~/.config/linkz
 | `password` | Asks for a password to read and change bookmarks (user `read`) |
 | `write_password` | Asks for a password to change bookmarks (user `write`) |
 
+Linkz checks the config file every 5 seconds and restarts with the new settings when it changed. A config file with errors is ignored, and Linkz keeps running with the settings it has.
+
 `Linkz -help` lists the command line flags.
 
 ## Sharing the file between computers

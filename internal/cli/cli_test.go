@@ -18,6 +18,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -1476,4 +1477,85 @@ func TestStorePin(t *testing.T) {
 	assert.Equal(t, now, b.UpdatedAt)
 	_, err = s.Pin("unknown", true)
 	require.ErrorIs(t, err, linkz.ErrBookmarkNotFound)
+}
+
+// syncBuffer is a bytes.Buffer that is safe for concurrent use.
+type syncBuffer struct {
+	mu  sync.Mutex // guards buf
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+func TestRunRestartsOnConfigChange(t *testing.T) {
+	portA, portB := freePort(t), freePort(t)
+	config := func(port int, file string) string {
+		return fmt.Sprintf("port = %d\nlinkz_file = %q\n", port, file)
+	}
+	args := setupHome(t, map[string]string{
+		defaultConfigFile: config(portA, "~/a.json"),
+		"a.json":          linkzJSON("one"),
+		"b.json":          linkzJSON("two"),
+	}, nil)
+	configPath := filepath.Join(os.Getenv("HOME"), defaultConfigFile)
+	// write changes the config file; the time moves on, so every write is
+	// seen even when the size stays the same.
+	mtime := time.Now()
+	write := func(content string) {
+		require.NoError(t, os.WriteFile(configPath, []byte(content), 0o600))
+		mtime = mtime.Add(time.Second)
+		require.NoError(t, os.Chtimes(configPath, mtime, mtime))
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var stderr syncBuffer
+	done := make(chan int, 1)
+	go func() { done <- run(ctx, testVersion, args, io.Discard, &stderr, 20*time.Millisecond) }()
+	urlA, urlB := fmt.Sprintf("http://localhost:%d/data", portA), fmt.Sprintf("http://localhost:%d/data", portB)
+	waitFor := func(what string, ok func() bool) {
+		t.Helper()
+		require.Eventually(t, ok, 5*time.Second, 20*time.Millisecond, "%s; stderr:\n%s", what, stderr.String())
+	}
+
+	_, body := httpGet(t, urlA)
+	assert.JSONEq(t, wantData("one"), body)
+
+	write("port = \n")
+	waitFor("a broken config is reported", func() bool { return strings.Contains(stderr.String(), "has errors") })
+	_, body = httpGet(t, urlA)
+	assert.JSONEq(t, wantData("one"), body, "the running config is kept")
+
+	write(config(portB, "~/b.json"))
+	_, body = httpGet(t, urlB)
+	assert.JSONEq(t, wantData("two"), body, "restarted with the new port and file")
+
+	write(config(portA, "~/missing.json"))
+	waitFor("a config that cannot start is reported", func() bool { return strings.Contains(stderr.String(), "cannot start") })
+	select {
+	case code := <-done:
+		t.Fatalf("Run returned %d instead of waiting for a fix", code)
+	default:
+	}
+
+	write(config(portA, "~/a.json"))
+	_, body = httpGet(t, urlA)
+	assert.JSONEq(t, wantData("one"), body, "a fixed config starts it again")
+
+	cancel()
+	select {
+	case code := <-done:
+		assert.Equal(t, 0, code, "stderr: %s", stderr.String())
+	case <-time.After(10 * time.Second):
+		t.Fatal("Run did not return after cancellation")
+	}
 }

@@ -31,6 +31,9 @@ const defaultConfigPath = "~/.config/linkz/config.toml"
 // unless poll_interval is set.
 const DefaultPollInterval = 5 * time.Second
 
+// configInterval is how often the config file is checked for changes.
+const configInterval = 5 * time.Second
+
 var (
 	// ErrPrintFlags is returned when more than one of -exampleLinkz,
 	// -exampleConfig, -schema and -decrypt is set.
@@ -91,13 +94,26 @@ func FormatVersion(version, commit string) string {
 // help. Unless -version, -exampleLinkz, -exampleConfig, -schema or -decrypt is given, Run
 // starts a web server and blocks until ctx is cancelled, then shuts the
 // server down gracefully. Logs are written to stderr.
+//
+// While it serves, Run checks the config file for changes. A changed file
+// without errors that changes a setting restarts the server with it; one
+// with errors is logged and ignored.
 func Run(ctx context.Context, version string, args []string, stdout, stderr io.Writer) int {
+	return run(ctx, version, args, stdout, stderr, configInterval)
+}
+
+// run is Run, checking the config file every interval.
+func run(ctx context.Context, version string, args []string, stdout, stderr io.Writer, interval time.Duration) int {
 	logger := slog.New(slog.NewTextHandler(stderr, nil))
 
-	var opts options
-	cmd := newCommand(&opts, version, stdout, logger)
-
-	if err := parseArgs(cmd, &opts, args); err != nil {
+	parse := func() (*ff.Command, options, error) {
+		var opts options
+		cmd := newCommand(&opts, version, stdout, logger)
+		err := parseArgs(cmd, &opts, args)
+		return cmd, opts, err
+	}
+	cmd, opts, err := parse()
+	if err != nil {
 		if errors.Is(err, ff.ErrHelp) {
 			if _, err := fmt.Fprintf(stdout, "%s\n", ffhelp.Command(cmd)); err != nil {
 				fmt.Fprintf(stderr, "error: write help: %v\n", err)
@@ -109,12 +125,84 @@ func Run(ctx context.Context, version string, args []string, stdout, stderr io.W
 		return 1
 	}
 
-	if err := cmd.Run(ctx); err != nil {
-		fmt.Fprintf(stderr, "%s\nerror: %v\n", ffhelp.Command(cmd), err)
+	configPath, err := absPath(opts.configPath)
+	if err != nil {
+		fmt.Fprintf(stderr, "error: %v\n", err)
 		return 1
 	}
+	reloads := make(chan *ff.Command)
+	watchCtx, stopWatch := context.WithCancel(ctx)
+	defer stopWatch()
+	// Ends with watchCtx, when Run returns.
+	go watchConfig(watchCtx, configPath, opts, parse, interval, reloads, logger)
 
-	return 0
+	restarted := false
+	for {
+		runCtx, stopRun := context.WithCancel(ctx)
+		done := make(chan error, 1)
+		go func() { done <- cmd.Run(runCtx) }()
+		select {
+		case err = <-done:
+			stopRun()
+			if err == nil || !restarted || ctx.Err() != nil {
+				if err != nil {
+					fmt.Fprintf(stderr, "%s\nerror: %v\n", ffhelp.Command(cmd), err)
+					return 1
+				}
+				return 0
+			}
+			// Keep running, so the next fix of the config file starts it again.
+			logger.Error("cannot start with the changed config file; waiting for it to change again", "err", err)
+			select {
+			case cmd = <-reloads:
+			case <-ctx.Done():
+				return 0
+			}
+		case cmd = <-reloads:
+			stopRun()
+			if err := <-done; err != nil {
+				logger.Error("stopping for the changed config file", "err", err)
+			}
+		}
+		logger.Info("config file changed, restarting", "path", configPath)
+		restarted = true
+	}
+}
+
+// watchConfig checks the config file at path every interval until ctx is
+// cancelled. When it changed, parses without errors and gives other options
+// than current, the command parse built for it is sent to reloads. A file
+// with errors is logged and skipped.
+func watchConfig(ctx context.Context, path string, current options, parse func() (*ff.Command, options, error), interval time.Duration, reloads chan<- *ff.Command, logger *slog.Logger) {
+	seen := stampOf(os.Stat(path))
+	t := time.NewTicker(interval)
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		}
+		cur := stampOf(os.Stat(path))
+		if cur == seen {
+			continue
+		}
+		seen = cur
+		cmd, opts, err := parse()
+		if err != nil {
+			logger.Warn("config file changed but has errors; keeping the running config", "path", path, "err", err)
+			continue
+		}
+		if opts == current {
+			continue
+		}
+		current = opts
+		select {
+		case reloads <- cmd:
+		case <-ctx.Done():
+			return
+		}
+	}
 }
 
 // newCommand builds the linkz command, binding its flags to opts.
