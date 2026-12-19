@@ -116,9 +116,12 @@ export async function loadAccess(fetchFn: typeof fetch = fetch): Promise<boolean
 	return ((await res.json()) as { write: boolean }).write;
 }
 
-/** normalizeTag replaces white space in tag by "_", as the server does. */
+/**
+ * normalizeTag drops leading "#"s, which the UI shows before every tag, and
+ * replaces white space by "_", as the server does.
+ */
 export function normalizeTag(tag: string): string {
-	return tag.replace(/\s/g, '_');
+	return tag.replace(/^#+/, '').replace(/\s/g, '_');
 }
 
 /** post sends body as JSON to path and returns the JSON answer; without a body it sends DELETE. */

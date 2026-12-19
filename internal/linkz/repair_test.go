@@ -31,6 +31,12 @@ func TestRepair(t *testing.T) {
 			wantFixed: true, wantGUID: valid, wantTags: []string{"a_b", "x"}},
 		{name: "repeated tag", bookmark: Bookmark{GUID: valid, Tags: []string{"x", "y", "x"}},
 			wantFixed: true, wantGUID: valid, wantTags: []string{"x", "y"}},
+		{name: "leading hashes in tags", bookmark: Bookmark{GUID: valid, Tags: []string{"#a", "##b#1", "a"}},
+			wantFixed: true, wantGUID: valid, wantTags: []string{"a", "b#1"}},
+		{name: "hash tag and plain tag", bookmark: Bookmark{GUID: valid, Tags: []string{"#tag_name", "tag_name"}},
+			wantFixed: true, wantGUID: valid, wantTags: []string{"tag_name"}},
+		{name: "empty tags", bookmark: Bookmark{GUID: valid, Tags: []string{"#", "x", ""}},
+			wantFixed: true, wantGUID: valid, wantTags: []string{"x"}},
 		{name: "empty tag list", bookmark: Bookmark{GUID: valid, Tags: []string{}}, wantGUID: valid, wantTags: []string{}},
 	}
 
@@ -115,6 +121,8 @@ func TestAddTag(t *testing.T) {
 		{name: "duplicate after the fix", tags: []string{"a_b"}, tag: "a b", wantTags: []string{"a_b"}, wantErr: ErrDuplicateTag},
 		{name: "other case is another tag", tags: []string{"go"}, tag: "Go", wantTags: []string{"go", "Go"}},
 		{name: "empty", tags: []string{"a"}, tag: "", wantTags: []string{"a"}, wantErr: ErrInvalidTag},
+		{name: "leading hash dropped", tags: []string{"a"}, tag: "#b", wantTags: []string{"a", "b"}},
+		{name: "only hashes", tags: []string{"a"}, tag: "##", wantTags: []string{"a"}, wantErr: ErrInvalidTag},
 	}
 
 	for _, tc := range tests {

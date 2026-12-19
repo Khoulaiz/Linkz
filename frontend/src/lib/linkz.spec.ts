@@ -430,6 +430,9 @@ describe('normalizeTag', () => {
 		['go', 'go'],
 		['two words', 'two_words'],
 		[' a\tb ', '_a_b_'],
+		['#go', 'go'],
+		['##go#1', 'go#1'],
+		['#', ''],
 		['', '']
 	])('%j becomes %j', (tag, want) => {
 		expect(normalizeTag(tag)).toBe(want);

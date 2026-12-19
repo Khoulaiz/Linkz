@@ -1036,6 +1036,25 @@ func TestLoadLinkzFileRepairsThroughSymlink(t *testing.T) {
 	assert.Len(t, entries, 1, "no temporary file is left behind")
 }
 
+func TestLoadLinkzFileMergesHashTagWithPlainTag(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	data := `{"bookmarks":[{"url":"https://a.example","tags":["#tag_name","tag_name"]},` +
+		`{"url":"https://b.example","tags":["tag_name","#tag_name"]}]}`
+	require.NoError(t, os.WriteFile(path, []byte(data), 0o644))
+
+	loaded, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+
+	require.NoError(t, loaded.RewriteErr)
+	for _, b := range loaded.File.Bookmarks {
+		assert.Equal(t, []string{"tag_name"}, b.Tags, b.URL)
+	}
+	again, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+	assert.Zero(t, again.Repaired, "the rewritten file needs no repair")
+	assert.Equal(t, []string{"tag_name"}, again.File.Bookmarks[0].Tags)
+}
+
 func TestLoadLinkzFileServesRepairsWhenFileIsReadOnly(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root can write to read-only directories")

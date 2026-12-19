@@ -15,8 +15,9 @@ import (
 )
 
 // Repair fixes f in place so the UI can rely on it: every bookmark gets a
-// valid, unique xid as GUID, white space in tags becomes "_" and a bookmark
-// lists each tag only once (the UI uses tags as keys). Each
+// valid, unique xid as GUID, tags lose leading "#"s (the UI shows one before
+// every tag) and white space in them becomes "_", empty tags go and a
+// bookmark lists each tag only once (the UI uses tags as keys). Each
 // changed bookmark's UpdatedAt is set to now. Repair returns the number of
 // changed bookmarks.
 func Repair(f *File, now time.Time) int {
@@ -47,17 +48,22 @@ func Repair(f *File, now time.Time) int {
 	return walk(f.Bookmarks)
 }
 
-// fixTags returns tags with white space replaced by "_" and repeats removed,
-// and whether that changed anything.
+// fixTags returns tags fixed by normalizeTag, without empty tags and
+// repeats, and whether that changed anything.
 func fixTags(tags []string) ([]string, bool) {
 	out := make([]string, 0, len(tags))
 	for _, tag := range tags {
-		tag = strings.Map(underscoreSpace, tag)
-		if !slices.Contains(out, tag) {
+		tag = normalizeTag(tag)
+		if tag != "" && !slices.Contains(out, tag) {
 			out = append(out, tag)
 		}
 	}
 	return out, !slices.Equal(out, tags)
+}
+
+// normalizeTag drops leading "#"s from tag and replaces white space by "_".
+func normalizeTag(tag string) string {
+	return strings.Map(underscoreSpace, strings.TrimLeft(tag, "#"))
 }
 
 func underscoreSpace(r rune) rune {
@@ -108,11 +114,11 @@ func (f *File) Find(guid string) *Bookmark {
 	return walk(f.Bookmarks)
 }
 
-// AddTag appends tag to b, with white space replaced by "_" as Repair does,
+// AddTag appends tag to b, fixed as Repair does,
 // and sets UpdatedAt to now. It returns ErrInvalidTag for an empty tag and
 // ErrDuplicateTag if b has the tag already.
 func (b *Bookmark) AddTag(tag string, now time.Time) error {
-	tag = strings.Map(underscoreSpace, tag)
+	tag = normalizeTag(tag)
 	if tag == "" {
 		return ErrInvalidTag
 	}
@@ -154,7 +160,6 @@ func (b *Bookmark) Edit(title, notes string, link *string, tags []string, now ti
 	t := b.Tags
 	if tags != nil {
 		t, _ = fixTags(tags)
-		t = slices.DeleteFunc(t, func(tag string) bool { return tag == "" })
 	}
 	if b.Title == title && b.Notes == notes && b.URL == u && slices.Equal(b.Tags, t) {
 		return nil

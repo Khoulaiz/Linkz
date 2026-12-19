@@ -31,12 +31,14 @@
 		return useListCollection({ items, itemToString: (t) => t, itemToValue: (t) => t });
 	});
 
-	// White space becomes "_" while typing; the caret stays where it was.
+	// White space becomes "_" and a leading "#" goes while typing; the caret
+	// stays on the same character.
 	function oninput(e: Event & { currentTarget: HTMLInputElement }) {
 		const el = e.currentTarget;
-		if (/\s/.test(el.value)) {
-			const caret = el.selectionStart;
-			el.value = normalizeTag(el.value);
+		const tag = normalizeTag(el.value);
+		if (tag !== el.value) {
+			const caret = Math.max(0, (el.selectionStart ?? 0) - (el.value.length - tag.length));
+			el.value = tag;
 			el.setSelectionRange(caret, caret);
 		}
 		draft = el.value;
