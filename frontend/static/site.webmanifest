@@ -1,0 +1,21 @@
+{
+	"name": "Linkz",
+	"short_name": "Linkz",
+	"start_url": "/ui/",
+	"scope": "/ui/",
+	"display": "standalone",
+	"theme_color": "#0770ef",
+	"background_color": "#0770ef",
+	"icons": [
+		{
+			"src": "icon-192.png",
+			"sizes": "192x192",
+			"type": "image/png"
+		},
+		{
+			"src": "icon-512.png",
+			"sizes": "512x512",
+			"type": "image/png"
+		}
+	]
+}

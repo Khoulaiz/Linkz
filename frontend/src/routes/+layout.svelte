@@ -52,15 +52,30 @@
 {/snippet}
 
 <svelte:head>
-	<link rel="icon" href={favicon} />
+	<link rel="icon" href={favicon} type="image/svg+xml" />
 </svelte:head>
 
 <!-- A full-height column, so main's background reaches the bottom of the window. -->
 <div class="flex min-h-dvh flex-col">
 	<AppBar class="sticky top-0 z-20 border-b border-surface-200-800 bg-surface-100-900">
 		<AppBar.Toolbar class="grid w-full grid-cols-[1fr_auto] items-center px-4">
-			<AppBar.Headline class="flex items-baseline gap-3">
-				<h1 class="h4">Linkz</h1>
+			<AppBar.Headline class="flex items-center gap-3">
+				<span class="flex items-center gap-2">
+					<svg viewBox="0 0 64 64" class="size-6 shrink-0" aria-hidden="true" data-linkz-logo>
+						<rect width="64" height="64" rx="15" fill="var(--color-primary-500)" />
+						<path
+							d="M23 14.5 A4.5 4.5 0 0 1 27.5 10 H46.5 A4.5 4.5 0 0 1 51 14.5 V42.5 A1.5 1.5 0 0 1 48.6 43.7 L44 40.3 V24.5 A7.5 7.5 0 0 0 36.5 17 H23 V14.5 Z"
+							fill="var(--color-primary-contrast-500)"
+							fill-opacity="0.55"
+						/>
+						<path
+							data-fg
+							d="M17.5 20 H36.5 A4.5 4.5 0 0 1 41 24.5 V52.5 A1.5 1.5 0 0 1 38.6 53.7 L27 45 L15.4 53.7 A1.5 1.5 0 0 1 13 52.5 V24.5 A4.5 4.5 0 0 1 17.5 20 Z"
+							fill="var(--color-primary-contrast-500)"
+						/>
+					</svg>
+					<h1 class="h4">Linkz</h1>
+				</span>
 				{#if counts}
 					<!-- No room next to the buttons on a phone. -->
 					<span class="text-sm text-surface-600-400 max-md:hidden">
