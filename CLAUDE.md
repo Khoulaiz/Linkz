@@ -2,8 +2,9 @@
 
 ## Build & Run
 
-- use go-task/task as maklefile
-- Build: `go build ./...` callable via `task build`
+- Use go-task/task as the makefile
+- Build: `task build` builds the frontend, then `bin/Linkz`. The Go code embeds `frontend/build`, so a plain `go build ./...` fails until `task frontend:build` has run
+- Full check before committing: `task ci` (format check, frontend build, vet, tests, vulnerability scan)
 - Test: `go test ./... -race` callable via `task test`
 - Format: `gofmt -s -w .` or `goimports -w .`
 - Vet: `go vet ./...`
