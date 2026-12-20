@@ -9,9 +9,21 @@ tasks:
         ignore_error: true
         silent: true
 
+  install:
+    desc: Install the frontend packages
+    dir: frontend
+    cmds:
+      - pnpm install --frozen-lockfile
+    sources:
+      - package.json
+      - pnpm-lock.yaml
+    generates:
+      - node_modules/.modules.yaml
+
   build:
     desc: 'Build Browser App'
     dir: frontend
+    deps: [install]
     cmds:
       - pnpm run build
     sources:

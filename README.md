@@ -209,18 +209,25 @@ It adds `Linkz` to the programs that start when you log in (the `Run` key in the
 
 ## Building from source
 
-You need [Go](https://go.dev), [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and [Task](https://taskfile.dev).
+You need [Go](https://go.dev) (the version in `go.mod` or newer), [Node.js](https://nodejs.org), [pnpm](https://pnpm.io) and [Task](https://taskfile.dev). With Homebrew: `brew install go node pnpm go-task`.
 
 ```bash
 git clone https://github.com/Khoulaiz/Linkz.git
 cd Linkz
-pnpm --dir frontend install
 task build
 ```
 
-The program is then at `bin/Linkz`. `task --list` shows the other tasks.
+`task build` installs the frontend packages, builds the frontend and then the program at `bin/Linkz`. To install it, copy it to a folder in your `PATH`, for example:
 
-If you want to contribute, run `task hooks:install` once. It checks that your commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Before you open a pull request, run `task tools:install` once and then `task ci`.
+```bash
+mkdir -p ~/bin && cp bin/Linkz ~/bin/
+```
+
+To update, run `git pull` and `task build` in the same folder and copy the program again. If Linkz [starts at login](#start-at-login), run the restart script for your system afterwards.
+
+The Go tools the tasks use (goimports, govulncheck, goreleaser) are tool dependencies of the project, so `go tool` fetches them with the pinned versions; you don't install them yourself. `task --list` shows the other tasks.
+
+If you want to contribute, run `task hooks:install` once. It checks that your commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/). Before you open a pull request, run `task ci`.
 
 ## Written with AI
 

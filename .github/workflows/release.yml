@@ -35,9 +35,6 @@ jobs:
       - name: Install the frontend packages
         run: pnpm --dir frontend install --frozen-lockfile
 
-      - name: Install the Go tools
-        run: task tools:install
-
       # Also builds the frontend, which the released programs embed.
       - name: Run task ci
         run: task ci

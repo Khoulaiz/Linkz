@@ -5,9 +5,8 @@ includes:
 
 vars:
   GOLANGCI_VERSION: v2.12.2
-  GOVULN_VERSION: v1.6.0
-  GOIMPORTS_VERSION: v0.49.0
-  GORELEASER_VERSION: v2.20.6
+  # goreleaser has its own go.mod, so its many dependencies stay out of Linkz's.
+  GORELEASER: go tool -modfile=tools/goreleaser/go.mod goreleaser
 
 tasks:
   clean:
@@ -44,14 +43,7 @@ tasks:
   release-snapshot:
     desc: Do a snapshot build
     cmds:
-      - goreleaser build --clean --snapshot
-
-  tools:install:
-    desc: Install dev tools (govulncheck, goreleaser, goimports)
-    cmds:
-      - go install golang.org/x/tools/cmd/goimports@{{.GOIMPORTS_VERSION}}
-      - go install golang.org/x/vuln/cmd/govulncheck@{{.GOVULN_VERSION}}
-      - go install github.com/goreleaser/goreleaser/v2@{{.GORELEASER_VERSION}}
+      - '{{.GORELEASER}} build --clean --snapshot'
 
   hooks:install:
     desc: Turn on the commit message check and template for this clone
@@ -63,7 +55,7 @@ tasks:
     desc: Format code (gofmt + goimports)
     cmds:
       - gofmt -w .
-      - goimports -w .
+      - go tool goimports -w .
 
   fmt:check:
     desc: Verify formatting (fails on diff)
@@ -84,7 +76,7 @@ tasks:
   vuln:
     desc: Run govulncheck
     cmds:
-      - govulncheck ./...
+      - go tool govulncheck ./...
 
   tidy:
     desc: Tidy go.mod / go.sum
@@ -104,7 +96,7 @@ tasks:
   release:
     desc: Do a full release
     cmds:
-      - goreleaser release --clean
+      - '{{.GORELEASER}} release --clean'
 
   default:
     desc: List all tasks
