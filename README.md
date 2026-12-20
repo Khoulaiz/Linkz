@@ -149,6 +149,10 @@ Good to know:
 - **Read an encrypted file:** `Linkz -decrypt` prints it decrypted.
 - **Changes are merged.** If two computers change the file before it has synced, Linkz merges the copy on disk with its own: new bookmarks from both sides are kept, the newer change of a bookmark wins, and deleted bookmarks stay deleted. A bookmark deleted on one computer comes back if the other one changed it in the meantime. If your file sharing service keeps a second copy instead, Linkz does not read it.
 
+## Resource use
+
+With up to a few thousand bookmarks, Linkz uses about 10 to 25 MiB of memory and almost no CPU while idle, also with the new tab page open. [BENCHMARK.md](BENCHMARK.md) has the measurements for up to 50,000 bookmarks and shows how to run them yourself.
+
 ## Security
 
 By default, only your own computer can reach Linkz. If you turn on `bindExtern`, set a `password` too. Linkz uses plain HTTP, so anyone who can read the network traffic can see your bookmarks. Only use it in a network you trust.

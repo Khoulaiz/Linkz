@@ -1,0 +1,54 @@
+name: Benchmark
+
+# Measures memory and CPU use after each push to main and commits the
+# results to BENCHMARK.md. Pushes made with the workflow's own token start
+# no new workflow runs, so its commit does not start this one again.
+on:
+  push:
+    branches: [main]
+    paths-ignore: [BENCHMARK.md]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+# A newer push makes a running benchmark pointless.
+concurrency:
+  group: benchmark
+  cancel-in-progress: true
+
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 12
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: pnpm
+          cache-dependency-path: frontend/pnpm-lock.yaml
+
+      - uses: go-task/setup-task@v2
+
+      - name: Run the benchmark
+        run: task bench:update
+
+      - name: Commit the results
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add BENCHMARK.md
+          git diff --cached --quiet && exit 0
+          git commit -m "docs: update the benchmark results"
+          # main may have moved on while the benchmark ran.
+          git pull --rebase
+          git push

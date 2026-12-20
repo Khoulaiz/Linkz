@@ -40,6 +40,25 @@ tasks:
     cmds:
       - go test -race -v ./...
 
+  bench:
+    desc: Measure memory and CPU use of bin/Linkz (about 2 minutes; IDLE=seconds per file size)
+    deps: [build]
+    cmds:
+      - bench/resources.sh bin/Linkz
+
+  bench:update:
+    desc: Run the benchmark and write its results into BENCHMARK.md
+    deps: [build]
+    cmds:
+      - bench/resources.sh bin/Linkz >bin/bench.md
+      - |
+        awk -v results=bin/bench.md '
+          /<!-- results:end -->/ { skip = 0 }
+          !skip { print }
+          /<!-- results:start -->/ { while ((getline line < results) > 0) print line; skip = 1 }
+        ' BENCHMARK.md >bin/BENCHMARK.md
+        mv bin/BENCHMARK.md BENCHMARK.md
+
   release-snapshot:
     desc: Do a snapshot build
     cmds:
