@@ -110,7 +110,7 @@ The profiles only set where you start: all folders are still in the same file an
 - Drag a link onto **Add bookmark**.
 - Choose **Add bookmark** and fill in the fields.
 
-**Organize:** drag bookmarks onto folders to move them, add tags and notes, and pin the bookmarks you use most. Pinned bookmarks are shown at the top of every folder.
+**Organize:** drag bookmarks onto folders to move them, add tags and notes, and pin the bookmarks you use most. Pinned bookmarks are shown at the top of every folder as a small toolbar: the icon of the site, or the title if it has none. To unpin one, use its card in its folder or under **Pinned**.
 
 ## Configuration
 

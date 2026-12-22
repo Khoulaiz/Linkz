@@ -13,16 +13,17 @@
 		type Mode,
 		type Theme
 	} from '#lib/appearance.ts';
+	import { appearance } from '#lib/data.svelte.ts';
 
-	let mode = $state<Mode>(currentMode());
+	const mode = $derived(appearance.mode);
 	// Also repairs an unknown theme name the early script in app.html applied.
 	let theme = $state<Theme>(setMode(currentMode()));
 
 	const otherMode = $derived<Mode>(mode === 'dark' ? 'light' : 'dark');
 
 	function toggleMode() {
-		mode = otherMode;
-		theme = setMode(mode);
+		appearance.mode = otherMode;
+		theme = setMode(appearance.mode);
 	}
 
 	function pickTheme(name: Theme) {

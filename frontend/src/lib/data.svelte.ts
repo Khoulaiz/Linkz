@@ -1,5 +1,6 @@
 // The linkz file, loaded once in the browser and shared by all routes.
 import { createToaster } from '@skeletonlabs/skeleton-svelte';
+import { currentMode, type Mode } from './appearance.ts';
 import {
 	addTag,
 	loadAccess,
@@ -131,6 +132,14 @@ class Sorting {
 
 /** sorting orders the cards in every view. */
 export const sorting = new Sorting();
+
+class Appearance {
+	/** mode is the light or dark mode in effect; AppearanceControls changes it. */
+	mode = $state<Mode>(typeof document === 'undefined' ? 'light' : currentMode());
+}
+
+/** appearance tells which icons fit the page. */
+export const appearance = new Appearance();
 
 class Drag {
 	/** guid is the bookmark being dragged, if any. */

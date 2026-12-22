@@ -103,21 +103,32 @@ export function siteOf(url: string): string | undefined {
 	return /^https?:/i.test(url) && URL.canParse(url) ? new URL(url).origin : undefined;
 }
 
+export interface Favicon {
+	/** src is the address of the image. */
+	src: string;
+	/** dark tells that it is made for a dark background; others need a light one. */
+	dark: boolean;
+}
+
 /**
- * loadFavicon returns the address of the icon for the bookmark with url, or
- * undefined if there is none; it never throws. The server answers 202 while
+ * loadFavicon returns the icon for the bookmark with url in the light or dark
+ * mode, or undefined if there is none; it never throws. The server answers 202 while
  * it looks for the icon, so this asks again, less often each time.
  */
 export async function loadFavicon(
 	url: string,
+	mode: 'light' | 'dark',
 	fetchFn: typeof fetch = fetch
-): Promise<string | undefined> {
-	const src = `/favicon?url=${encodeURIComponent(url)}`;
+): Promise<Favicon | undefined> {
+	const src = `/favicon?url=${encodeURIComponent(url)}&theme=${mode}`;
 	try {
 		for (let wait = 250; wait <= 16_000; wait *= 2) {
 			const res = await fetchFn(src, { priority: 'low' });
 			await res.blob(); // read to the end, so the image comes from the browser's cache
-			if (res.status !== 202) return res.status === 200 ? src : undefined;
+			if (res.status === 200) {
+				return { src, dark: res.headers.get('Linkz-Favicon-Theme') === 'dark' };
+			}
+			if (res.status !== 202) return undefined;
 			await new Promise((r) => setTimeout(r, wait));
 		}
 	} catch {

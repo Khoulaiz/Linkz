@@ -75,9 +75,11 @@
 				? 'pe-6'
 				: ''}"
 		>
-			{#key site}{#if site}<Favicon {url} {site} />{/if}{/key}<Highlight
-				text={bookmark.title || host}
-			/>
+			{#key site}{#if site}<Favicon
+						{url}
+						{site}
+						class="me-1.5 inline-block size-4 align-[-0.125em]"
+					/>{/if}{/key}<Highlight text={bookmark.title || host} />
 		</span>
 		<span class="text-xs break-all text-surface-600-400 {search.terms.length ? '' : 'truncate'}">
 			<Highlight text={shownUrl} />

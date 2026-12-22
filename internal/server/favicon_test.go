@@ -15,7 +15,10 @@ import (
 // fakeFavicons knows the links; a missing one is still being looked up.
 type fakeFavicons map[string]*favicon.Icon
 
-func (f fakeFavicons) Get(_ context.Context, link string) (*favicon.Icon, bool) {
+func (f fakeFavicons) Get(_ context.Context, link string, dark bool) (*favicon.Icon, bool) {
+	if dark {
+		return &favicon.Icon{Type: "image/png", Data: []byte("dark"), Dark: true}, true
+	}
 	icon, done := f[link]
 	return icon, done
 }
@@ -67,9 +70,19 @@ func TestFavicon(t *testing.T) {
 				return
 			}
 			assert.Equal(t, "<svg/>", w.Body.String())
+			assert.Empty(t, w.Header().Get("Linkz-Favicon-Theme"))
 			assert.Equal(t, "image/svg+xml", w.Header().Get("Content-Type"))
 			assert.Contains(t, w.Header().Get("Content-Security-Policy"), "sandbox")
 			assert.Contains(t, w.Header().Get("Cache-Control"), "max-age")
 		})
 	}
+}
+
+func TestFaviconDark(t *testing.T) {
+	h := NewFaviconHandler(fakeURLs{"https://a.example"}, fakeFavicons{}, discardLogger())
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, FaviconPath+"?url=https%3A%2F%2Fa.example&theme=dark", nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "dark", w.Body.String())
+	assert.Equal(t, "dark", w.Header().Get("Linkz-Favicon-Theme"))
 }

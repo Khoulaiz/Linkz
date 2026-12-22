@@ -3,6 +3,7 @@ package favicon
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,6 +17,7 @@ import (
 	"net/url"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -28,7 +30,7 @@ const (
 	dialTimeout   = 5 * time.Second
 	// maxLookups is how many lookups run at the same time.
 	maxLookups = 8
-	// maxLinks is how many icons named in a page are tried.
+	// maxLinks is how many icons named in a page are tried for each theme.
 	maxLinks = 3
 	maxIcon  = 256 << 10
 	// maxPage is how much of a page is searched; the icons are in its head.
@@ -55,7 +57,14 @@ type Icon struct {
 	// Type is the media type, such as image/png.
 	Type string
 	Data []byte
+	// Dark tells that the icon is made for a dark background. Any other icon
+	// may be black, so it needs a light one.
+	Dark bool
 }
+
+// icons are the icons of a site for the light and the dark theme; often both
+// are the same, and either is nil if there is none.
+type icons struct{ light, dark *Icon }
 
 // Finder looks up icons in the background and keeps them in memory. It is
 // safe for concurrent use.
@@ -69,7 +78,7 @@ type Finder struct {
 
 // result is what is known about a site; done is false during the lookup.
 type result struct {
-	icon    *Icon
+	icons   icons
 	done    bool
 	expires time.Time
 }
@@ -79,10 +88,11 @@ func New(logger *slog.Logger) *Finder {
 	return &Finder{logger: logger, slots: make(chan struct{}, maxLookups), sites: make(map[string]result)}
 }
 
-// Get returns the icon of the site that link belongs to, nil if it has none.
+// Get returns the icon of the site that link belongs to for the dark or the
+// light theme, nil if it has none.
 // It never waits: done is false while the icon is being looked up, which the
 // first call for a site starts. The lookup goes on after ctx ends.
-func (f *Finder) Get(ctx context.Context, link string) (icon *Icon, done bool) {
+func (f *Finder) Get(ctx context.Context, link string, dark bool) (icon *Icon, done bool) {
 	u, err := url.Parse(link)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" {
 		return nil, true
@@ -95,7 +105,10 @@ func (f *Finder) Get(ctx context.Context, link string) (icon *Icon, done bool) {
 	defer f.mu.Unlock()
 	r, ok := f.sites[key]
 	if ok && (!r.done || time.Now().Before(r.expires)) {
-		return r.icon, r.done
+		if dark {
+			return r.icons.dark, r.done
+		}
+		return r.icons.light, r.done
 	}
 	if !ok && len(f.sites) >= maxCached {
 		for k, old := range f.sites { // drops any one that is not in use
@@ -112,14 +125,14 @@ func (f *Finder) Get(ctx context.Context, link string) (icon *Icon, done bool) {
 	return nil, false
 }
 
-// lookUp finds the icon of site and stores the result under key.
+// lookUp finds the icons of site and stores the result under key.
 func (f *Finder) lookUp(ctx context.Context, key string, site *url.URL) {
 	f.slots <- struct{}{}
 	defer func() { <-f.slots }()
 	ctx, cancel := context.WithTimeout(ctx, lookupTimeout)
 	defer cancel()
 
-	icon, err := find(ctx, site)
+	found, err := find(ctx, site)
 	ttl := foundTTL
 	if err != nil {
 		f.logger.Debug("no favicon", "site", key, "err", err)
@@ -127,29 +140,56 @@ func (f *Finder) lookUp(ctx context.Context, key string, site *url.URL) {
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.sites[key] = result{icon: icon, done: true, expires: time.Now().Add(ttl)}
+	f.sites[key] = result{icons: found, done: true, expires: time.Now().Add(ttl)}
 }
 
-// find tries /favicon.ico first and then the icons the start page names.
-func find(ctx context.Context, site *url.URL) (*Icon, error) {
+// find prefers the icons that the start page names for the light and the dark
+// theme, then /favicon.ico, then the other icons the page names. The page has
+// to be read in any case, to know whether there are icons for a theme.
+func find(ctx context.Context, site *url.URL) (icons, error) {
 	client := newClient(site.Hostname())
 	defer client.CloseIdleConnections()
 
-	icon, icoErr := fetchIcon(ctx, client, site.JoinPath("favicon.ico"))
-	if icoErr == nil {
-		return icon, nil
+	var links []link
+	page, res, pageErr := fetch(ctx, client, site, maxPage)
+	if pageErr == nil {
+		links = iconLinks(page, res.Request.URL) // relative to where redirects led
 	}
-	page, res, err := fetch(ctx, client, site, maxPage)
-	if err != nil {
-		return nil, errors.Join(icoErr, err)
+	found := icons{light: firstIcon(ctx, client, links, "light"), dark: firstIcon(ctx, client, links, "dark")}
+	if found.dark != nil {
+		found.dark.Dark = true
 	}
-	// Relative to where redirects led.
-	for _, u := range iconLinks(page, res.Request.URL) {
-		if icon, err := fetchIcon(ctx, client, u); err == nil {
-			return icon, nil
+	if found.light != nil && found.dark != nil {
+		return found, nil
+	}
+	plain, icoErr := fetchIcon(ctx, client, site.JoinPath("favicon.ico"))
+	if icoErr != nil {
+		plain = firstIcon(ctx, client, links, "")
+	}
+	// A light icon still works in the dark theme (see Icon.Dark), but not the
+	// other way round.
+	found.light = cmp.Or(found.light, plain)
+	found.dark = cmp.Or(found.dark, plain, found.light)
+	if found.light == nil && found.dark == nil {
+		return found, errors.Join(errNoIcon, pageErr, icoErr)
+	}
+	return found, nil
+}
+
+// firstIcon returns the first of the links for theme that leads to an icon,
+// or nil.
+func firstIcon(ctx context.Context, client *http.Client, links []link, theme string) *Icon {
+	tries := 0
+	for _, l := range links {
+		if l.theme != theme || tries == maxLinks {
+			continue
+		}
+		tries++
+		if icon, err := fetchIcon(ctx, client, l.url); err == nil {
+			return icon
 		}
 	}
-	return nil, errNoIcon
+	return nil
 }
 
 // newClient returns a client for looking up the icon of host. The user
@@ -234,34 +274,64 @@ func fetchIcon(ctx context.Context, client *http.Client, u *url.URL) (*Icon, err
 var (
 	linkTag = regexp.MustCompile(`(?i)<link\s[^>]*>`)
 	attr    = regexp.MustCompile(`([^\s"'<>/=]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))`)
+	scheme  = regexp.MustCompile(`(?i)prefers-color-scheme\s*:\s*(light|dark)`)
+	size    = regexp.MustCompile(`^\s*(\d{1,4})[xX]`)
 )
 
-// iconLinks returns the first icons that page names, resolved against base;
-// icons made for phones come last.
-func iconLinks(page []byte, base *url.URL) []*url.URL {
-	var icons, touch []*url.URL
+// link is an icon that a page names.
+type link struct {
+	url   *url.URL
+	theme string // light, dark or "" for any
+	rank  int    // the lower, the better
+}
+
+// iconLinks returns the icons that page names, resolved against base, the
+// best ones first.
+func iconLinks(page []byte, base *url.URL) []link {
+	var links []link
 	for _, tag := range linkTag.FindAllString(string(page), -1) {
-		var rel, href string
+		attrs := make(map[string]string)
 		for _, m := range attr.FindAllStringSubmatch(tag, -1) {
-			value := html.UnescapeString(m[2] + m[3] + m[4])
-			switch strings.ToLower(m[1]) {
-			case "rel":
-				rel = strings.ToLower(value)
-			case "href":
-				href = strings.TrimSpace(value)
-			}
+			attrs[strings.ToLower(m[1])] = html.UnescapeString(m[2] + m[3] + m[4])
 		}
+		rels := strings.Fields(strings.ToLower(attrs["rel"]))
+		touch := slices.Contains(rels, "apple-touch-icon")
+		if !touch && !slices.Contains(rels, "icon") {
+			continue
+		}
+		href := strings.TrimSpace(attrs["href"])
 		u, err := base.Parse(href)
 		if href == "" || err != nil || (u.Scheme != "http" && u.Scheme != "https") {
 			continue
 		}
-		switch rels := strings.Fields(rel); {
-		case slices.Contains(rels, "icon"):
-			icons = append(icons, u)
-		case slices.Contains(rels, "apple-touch-icon"):
-			touch = append(touch, u)
+		l := link{url: u, rank: rank(attrs["sizes"], touch)}
+		if m := scheme.FindStringSubmatch(attrs["media"]); m != nil {
+			l.theme = strings.ToLower(m[1])
 		}
+		links = append(links, l)
 	}
-	all := append(icons, touch...)
-	return all[:min(len(all), maxLinks)]
+	slices.SortStableFunc(links, func(a, b link) int { return cmp.Compare(a.rank, b.rank) })
+	return links
+}
+
+// rank prefers the smallest icon that is sharp on every screen: 32 pixels, as
+// it is shown with 16 to 20. Smaller ones come after that, the largest first,
+// and icons made for phones last.
+func rank(sizes string, touch bool) int {
+	const smaller, phone = 10_000, 20_000 // more than any size
+	if touch {
+		return phone
+	}
+	m := size.FindStringSubmatch(sizes)
+	if m == nil {
+		return 32 // not given, or "any" for SVG
+	}
+	n, err := strconv.Atoi(m[1])
+	if err != nil {
+		return smaller
+	}
+	if n < 32 {
+		return smaller - n
+	}
+	return n
 }

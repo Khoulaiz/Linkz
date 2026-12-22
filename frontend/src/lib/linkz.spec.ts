@@ -18,6 +18,7 @@ import {
 	folderTree,
 	highlight,
 	loadFavicon,
+	type Favicon,
 	siteOf,
 	hostname,
 	links,
@@ -160,16 +161,23 @@ describe('siteOf', () => {
 });
 
 describe('loadFavicon', () => {
-	const src = '/favicon?url=https%3A%2F%2Fa.example%2F%3Fb%3D1%26c';
+	const src = '/favicon?url=https%3A%2F%2Fa.example%2F%3Fb%3D1%26c&theme=dark';
+	const icon = { src, dark: false };
+	it('tells an icon for dark backgrounds', async () => {
+		const headers = { 'Linkz-Favicon-Theme': 'dark' };
+		const fetchFn = async () => new Response('x', { headers });
+		expect((await loadFavicon('https://a.example/', 'dark', fetchFn))?.dark).toBe(true);
+	});
+
 	it.each([
-		['found', [200], src],
-		['found after waiting', [202, 202, 200], src],
+		['found', [200], icon],
+		['found after waiting', [202, 202, 200], icon],
 		['no icon', [204], undefined],
 		['no icon after waiting', [202, 204], undefined],
 		['not a bookmark', [404], undefined],
 		['never found', Array(7).fill(202), undefined],
 		['server gone', [], undefined]
-	] as [string, number[], string | undefined][])('%s', async (_, statuses, want) => {
+	] as [string, number[], Favicon | undefined][])('%s', async (_, statuses, want) => {
 		vi.useFakeTimers();
 		try {
 			const left = [...statuses];
@@ -178,9 +186,9 @@ describe('loadFavicon', () => {
 				if (!status) throw new TypeError('Failed to fetch');
 				return new Response(null, { status });
 			});
-			const got = loadFavicon('https://a.example/?b=1&c', fetchFn);
+			const got = loadFavicon('https://a.example/?b=1&c', 'dark', fetchFn);
 			await vi.runAllTimersAsync();
-			expect(await got).toBe(want);
+			expect(await got).toEqual(want);
 			expect(left).toEqual([]);
 			expect(fetchFn).toHaveBeenCalledWith(src, expect.anything());
 		} finally {
