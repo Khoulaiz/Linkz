@@ -7,7 +7,6 @@ export interface Bookmark {
 	url?: string;
 	notes?: string;
 	tags?: string[];
-	pinned?: boolean;
 	created_at?: string;
 	updated_at?: string;
 	children?: Bookmark[];
@@ -62,13 +61,18 @@ export function droppedLink(
 	return title ? { url, title } : { url };
 }
 
+/** isPinned reports whether b has the tag "pin", which is what pins a bookmark. */
+export function isPinned(b: Bookmark): boolean {
+	return !!b.tags?.includes('pin');
+}
+
 /**
  * pinnedBookmarks returns the pinned links at every depth, in file order. A
  * pinned folder with a URL of its own comes as its link, without contents.
  */
 export function pinnedBookmarks(bookmarks: Bookmark[]): Bookmark[] {
 	return bookmarks.flatMap((b) => {
-		const self = b.pinned && b.url ? [isFolder(b) ? { ...b, children: undefined } : b] : [];
+		const self = isPinned(b) && b.url ? [isFolder(b) ? { ...b, children: undefined } : b] : [];
 		return isFolder(b) ? [...self, ...pinnedBookmarks(b.children!)] : self;
 	});
 }
@@ -205,7 +209,7 @@ export function moveBookmark(
 	return post<LinkzFile>(bookmarkPath(guid, 'move'), { folder }, fetchFn);
 }
 
-/** pinBookmark pins or unpins the bookmark with guid and returns the changed file. */
+/** pinBookmark adds the tag "pin" to the bookmark with guid or removes it and returns the changed file. */
 export function pinBookmark(
 	guid: string,
 	pinned: boolean,

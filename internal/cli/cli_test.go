@@ -1520,7 +1520,7 @@ func TestStorePin(t *testing.T) {
 	again, err := loadLinkzFile(path, "")
 	require.NoError(t, err)
 	b := again.File.Find(testGUID)
-	assert.True(t, b.Pinned, "written to the file")
+	assert.Contains(t, b.Tags, linkz.PinTag, "written to the file")
 	assert.Equal(t, now, b.UpdatedAt)
 	_, err = s.Pin("unknown", true)
 	require.ErrorIs(t, err, linkz.ErrBookmarkNotFound)

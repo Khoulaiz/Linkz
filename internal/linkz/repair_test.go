@@ -37,6 +37,10 @@ func TestRepair(t *testing.T) {
 			wantFixed: true, wantGUID: valid, wantTags: []string{"tag_name"}},
 		{name: "empty tags", bookmark: Bookmark{GUID: valid, Tags: []string{"#", "x", ""}},
 			wantFixed: true, wantGUID: valid, wantTags: []string{"x"}},
+		{name: "old pin", bookmark: Bookmark{GUID: valid, Tags: []string{"x"}, OldPinned: true},
+			wantFixed: true, wantGUID: valid, wantTags: []string{"x", "pin"}},
+		{name: "old pin and pin tag", bookmark: Bookmark{GUID: valid, Tags: []string{"pin", "x"}, OldPinned: true},
+			wantFixed: true, wantGUID: valid, wantTags: []string{"pin", "x"}},
 		{name: "empty tag list", bookmark: Bookmark{GUID: valid, Tags: []string{}}, wantGUID: valid, wantTags: []string{}},
 	}
 
@@ -62,6 +66,7 @@ func TestRepair(t *testing.T) {
 				assert.Equal(t, tc.wantGUID, got.GUID)
 			}
 			assert.Equal(t, tc.wantTags, got.Tags)
+			assert.False(t, got.OldPinned)
 		})
 	}
 }
@@ -230,17 +235,22 @@ func TestEdit(t *testing.T) {
 
 func TestSetPinned(t *testing.T) {
 	now := time.Date(2026, 12, 10, 10, 0, 0, 0, time.UTC)
-	b := Bookmark{URL: "u"}
+	tags := []string{"a", "b"}
+	b := Bookmark{URL: "u", Tags: tags}
 
 	b.SetPinned(false, now)
 	assert.True(t, b.UpdatedAt.IsZero(), "no change, no new time")
 
 	b.SetPinned(true, now)
-	assert.True(t, b.Pinned)
+	assert.Equal(t, []string{"a", "b", "pin"}, b.Tags)
 	assert.Equal(t, now, b.UpdatedAt)
 
 	later := now.Add(time.Hour)
+	b.SetPinned(true, later)
+	assert.Equal(t, now, b.UpdatedAt, "pinned already")
+
+	b.Tags = []string{"a", "pin", "b"}
 	b.SetPinned(false, later)
-	assert.False(t, b.Pinned)
+	assert.Equal(t, []string{"a", "b"}, b.Tags)
 	assert.Equal(t, later, b.UpdatedAt)
 }

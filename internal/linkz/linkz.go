@@ -46,13 +46,18 @@ type Bookmark struct {
 	URL       string     `json:"url,omitempty"`
 	Notes     string     `json:"notes,omitempty"`
 	Tags      []string   `json:"tags,omitempty"`
-	Pinned    bool       `json:"pinned,omitzero"`
 	CreatedAt time.Time  `json:"created_at,omitzero"`
 	UpdatedAt time.Time  `json:"updated_at,omitzero"`
 	Children  []Bookmark `json:"children,omitzero"` // omitzero keeps an empty folder's []
+	// OldPinned is how files up to v0.2.0 mark a pinned bookmark; Repair
+	// turns it into PinTag, so it is never written.
+	OldPinned bool `json:"pinned,omitzero"`
 	// Unknown keeps members Bookmark does not know; see File.Unknown.
 	Unknown jsontext.Value `json:",embed"`
 }
+
+// PinTag is the tag that makes a bookmark a pinned one.
+const PinTag = "pin"
 
 // IsFolder reports whether b is a folder, which may be empty.
 func (b *Bookmark) IsFolder() bool { return b.Children != nil }

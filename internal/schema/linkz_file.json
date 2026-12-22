@@ -15,11 +15,7 @@
         "tags": {
           "type": "array",
           "items": {"type": "string"},
-          "description": "Free-form labels for filtering and searching bookmarks"
-        },
-        "pinned": {
-          "type": "boolean",
-          "description": "Whether the user pinned the bookmark. Missing means false."
+          "description": "Free-form labels for filtering and searching bookmarks. The tag \"pin\" pins the bookmark."
         },
         "created_at": {
           "type": "string",

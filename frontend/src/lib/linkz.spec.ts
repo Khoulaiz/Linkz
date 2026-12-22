@@ -121,11 +121,11 @@ describe('findByUrl', () => {
 
 describe('pinnedBookmarks', () => {
 	it('finds pinned links at every depth, in file order', () => {
-		const a = { guid: 'a', url: 'https://a.example', pinned: true };
-		const b = { guid: 'b', url: 'https://b.example' };
-		const c = { guid: 'c', url: 'https://c.example', pinned: true };
-		const folderLink = { guid: 'f', url: 'https://f.example', pinned: true, children: [c] };
-		const plainFolder = { guid: 'g', pinned: true, children: [b] };
+		const a = { guid: 'a', url: 'https://a.example', tags: ['x', 'pin'] };
+		const b = { guid: 'b', url: 'https://b.example', tags: ['pinned', 'Pin'] };
+		const c = { guid: 'c', url: 'https://c.example', tags: ['pin'] };
+		const folderLink = { guid: 'f', url: 'https://f.example', tags: ['pin'], children: [c] };
+		const plainFolder = { guid: 'g', tags: ['pin'], children: [b] };
 
 		expect(pinnedBookmarks([b, folderLink, plainFolder, a])).toEqual([
 			{ ...folderLink, children: undefined },

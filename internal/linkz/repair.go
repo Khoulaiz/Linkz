@@ -17,9 +17,9 @@ import (
 // Repair fixes f in place so the UI can rely on it: every bookmark gets a
 // valid, unique xid as GUID, tags lose leading "#"s (the UI shows one before
 // every tag) and white space in them becomes "_", empty tags go and a
-// bookmark lists each tag only once (the UI uses tags as keys). Each
-// changed bookmark's UpdatedAt is set to now. Repair returns the number of
-// changed bookmarks.
+// bookmark lists each tag only once (the UI uses tags as keys). OldPinned
+// becomes PinTag. Each changed bookmark's UpdatedAt is set to now. Repair
+// returns the number of changed bookmarks.
 func Repair(f *File, now time.Time) int {
 	seen := make(map[string]bool)
 	var walk func(bs []Bookmark) int
@@ -33,6 +33,11 @@ func Repair(f *File, now time.Time) int {
 				changed = true
 			}
 			seen[b.GUID] = true
+			if b.OldPinned {
+				b.OldPinned = false
+				b.Tags = append(b.Tags, PinTag) // fixTags drops a repeat
+				changed = true
+			}
 			if tags, fixed := fixTags(b.Tags); fixed {
 				b.Tags = tags
 				changed = true
@@ -137,13 +142,19 @@ func (b *Bookmark) AddTag(tag string, now time.Time) error {
 	return nil
 }
 
-// SetPinned sets whether b is pinned and, if that changes b, sets UpdatedAt
-// to now.
+// SetPinned adds PinTag to b or removes it and, if that changes b, sets
+// UpdatedAt to now.
 func (b *Bookmark) SetPinned(pinned bool, now time.Time) {
-	if b.Pinned != pinned {
-		b.Pinned = pinned
-		b.UpdatedAt = now
+	i := slices.Index(b.Tags, PinTag)
+	if pinned == (i >= 0) {
+		return
 	}
+	if pinned {
+		b.Tags = append(slices.Clip(b.Tags), PinTag)
+	} else {
+		b.Tags = slices.Concat(b.Tags[:i], b.Tags[i+1:])
+	}
+	b.UpdatedAt = now
 }
 
 // Edit sets b's title, notes and, unless link is nil, its URL, all without

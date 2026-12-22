@@ -3,7 +3,7 @@
 	import pencilIcon from '@iconify-icons/lucide/pencil';
 	import pinIcon from '@iconify-icons/lucide/pin';
 	import { drag, editing as editDialog, linkzData, search } from '#lib/data.svelte.ts';
-	import { hostname, pinBookmark, saveTag, siteOf, type Bookmark } from '#lib/linkz.ts';
+	import { hostname, isPinned, pinBookmark, saveTag, siteOf, type Bookmark } from '#lib/linkz.ts';
 	import Favicon from './Favicon.svelte';
 	import Highlight from './Highlight.svelte';
 	import TagAdder from './TagAdder.svelte';
@@ -26,7 +26,7 @@
 		if (!bookmark.guid) return;
 		saveError = '';
 		try {
-			linkzData.file = await pinBookmark(bookmark.guid, !bookmark.pinned);
+			linkzData.file = await pinBookmark(bookmark.guid, !pinned);
 		} catch (e) {
 			saveError = `Could not save the pin: ${e instanceof Error ? e.message : String(e)}`;
 		}
@@ -45,6 +45,7 @@
 	}
 
 	const url = $derived(bookmark.url ?? '');
+	const pinned = $derived(isPinned(bookmark));
 	const host = $derived(hostname(url));
 	const site = $derived(siteOf(url));
 	// While searching, show the whole URL so matches outside the host are visible.
@@ -77,11 +78,7 @@
 		title={url}
 	>
 		<!-- pe-6 keeps the title clear of the pin. -->
-		<span
-			class="leading-snug font-semibold break-words {linkzData.write || bookmark.pinned
-				? 'pe-6'
-				: ''}"
-		>
+		<span class="leading-snug font-semibold break-words {linkzData.write || pinned ? 'pe-6' : ''}">
 			<Highlight text={bookmark.title || host} />
 		</span>
 		<span class="text-xs break-all {search.terms.length ? '' : 'truncate'}">
@@ -92,21 +89,21 @@
 		<!-- z-10: above the link that covers the whole card. -->
 		<button
 			type="button"
-			class="absolute top-3 right-3 z-10 btn-icon size-6 rounded-base hover:preset-tonal {bookmark.pinned
+			class="absolute top-3 right-3 z-10 btn-icon size-6 rounded-base hover:preset-tonal {pinned
 				? 'text-primary-600-400'
 				: 'text-surface-600-400'}"
-			title={bookmark.pinned ? 'Unpin' : 'Pin'}
+			title={pinned ? 'Unpin' : 'Pin'}
 			aria-label="Pin {bookmark.title || host}"
-			aria-pressed={!!bookmark.pinned}
+			aria-pressed={pinned}
 			onclick={togglePin}
 		>
 			<Icon
 				icon={pinIcon}
-				class="size-4.5 shrink-0 {bookmark.pinned ? '[&_path]:fill-current' : ''}"
+				class="size-4.5 shrink-0 {pinned ? '[&_path]:fill-current' : ''}"
 				aria-hidden="true"
 			/>
 		</button>
-	{:else if bookmark.pinned}
+	{:else if pinned}
 		<span class="absolute top-4 right-4 text-primary-600-400" title="Pinned">
 			<Icon icon={pinIcon} class="size-4.5 [&_path]:fill-current" aria-label="Pinned" />
 		</span>
