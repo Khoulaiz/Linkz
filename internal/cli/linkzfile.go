@@ -207,8 +207,8 @@ func newStore(loaded *loadedFile, password string) (*store, error) {
 	}, nil
 }
 
-// Subscribe returns a channel that gets the events Poll sends, until cancel
-// is called. A subscriber that falls behind misses events.
+// Subscribe returns a channel that gets the events sent by Poll and after
+// each saved change, until cancel is called. A subscriber that falls behind misses events.
 func (s *store) Subscribe() (events <-chan server.Event, cancel func()) {
 	ch := make(chan server.Event, 8)
 	s.subsMu.Lock()
@@ -427,7 +427,9 @@ func (s *store) change(fn func(f *linkz.File) error) error {
 	return s.save(&f)
 }
 
-// save writes f as the linkz file and makes it the served one. Callers hold mu.
+// save writes f as the linkz file, makes it the served one and sends
+// server.EventReload, so other open pages show it too. It does nothing if f
+// equals the served file. Callers hold mu.
 func (s *store) save(f *linkz.File) error {
 	data, err := jsonv2.Marshal(f)
 	if err != nil {
@@ -440,15 +442,19 @@ func (s *store) save(f *linkz.File) error {
 	if err != nil {
 		return fmt.Errorf("save linkz file: %w", err)
 	}
-	if !info.ModTime().Equal(s.loaded.ModTime) || info.Size() != s.loaded.Size {
+	merged := !info.ModTime().Equal(s.loaded.ModTime) || info.Size() != s.loaded.Size
+	if merged {
 		// Changed on disk, e.g. by another computer sharing the file.
 		if _, f, err = s.merge(f); err != nil {
 			return fmt.Errorf("%w: %w", ErrLinkzFileChanged, err)
 		}
-		// Other pages show the bookmarks from the disk now.
-		defer s.send(server.Event{Type: server.EventReload})
 	}
-	return s.write(f)
+	err = s.write(f)
+	// After a merge the bookmarks from the disk are served even if err is set.
+	if err == nil || merged {
+		s.send(server.Event{Type: server.EventReload})
+	}
+	return err
 }
 
 // merge reads the linkz file from disk, serves it from now on and returns it

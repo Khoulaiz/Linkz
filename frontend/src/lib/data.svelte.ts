@@ -28,13 +28,20 @@ export const toaster = createToaster({ placement: 'bottom-end' });
 
 let started = false;
 
+let reloads = 0;
+
 function reload(): void {
+	// Only the latest reload counts: an earlier one may be answered later.
+	const n = ++reloads;
 	loadLinkz()
 		.then((f) => {
+			if (n !== reloads) return;
 			linkzData.file = f;
 			linkzData.error = undefined;
 		})
-		.catch((e: unknown) => (linkzData.error = e instanceof Error ? e.message : String(e)));
+		.catch((e: unknown) => {
+			if (n === reloads) linkzData.error = e instanceof Error ? e.message : String(e);
+		});
 }
 
 /**

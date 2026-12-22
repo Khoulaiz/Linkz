@@ -1159,6 +1159,7 @@ func TestStoreAddTagMergesFileChangedOnDisk(t *testing.T) {
 	assert.Contains(t, string(data), "https://other.example", "the bookmark from disk is kept")
 	assert.Contains(t, string(data), `"b"`, "the new tag is saved")
 	assert.Equal(t, server.Event{Type: server.EventReload}, <-events, "other pages reload")
+	assert.Empty(t, events, "one event for the merge and the change")
 }
 
 func TestStoreMergesOverwrittenFile(t *testing.T) {
@@ -1397,7 +1398,7 @@ func TestStorePoll(t *testing.T) {
 	events, cancel := s.Subscribe()
 	defer cancel()
 	logger := slog.New(slog.DiscardHandler)
-	// next returns the event Poll sent, or "" for none.
+	// next returns the event the store sent, or "" for none.
 	next := func() server.Event {
 		select {
 		case e := <-events:
@@ -1417,8 +1418,16 @@ func TestStorePoll(t *testing.T) {
 
 	_, err = s.AddTag(testGUID, "mine")
 	require.NoError(t, err)
+	assert.Equal(t, server.Event{Type: server.EventReload}, next(), "other pages show an own change")
 	s.Poll(logger)
-	assert.Equal(t, server.Event{}, next(), "an own change sends nothing")
+	assert.Equal(t, server.Event{}, next(), "polling does not report an own change again")
+
+	_, err = s.Pin(testGUID, false)
+	require.NoError(t, err)
+	assert.Equal(t, server.Event{}, next(), "a change that changes nothing sends nothing")
+	_, err = s.AddTag("nope", "x")
+	require.Error(t, err)
+	assert.Equal(t, server.Event{}, next(), "a failed change sends nothing")
 
 	write("{broken")
 	s.Poll(logger)
@@ -1438,6 +1447,7 @@ func TestStorePoll(t *testing.T) {
 	assert.Contains(t, string(s.JSON()), "two, edited elsewhere")
 	_, err = s.AddTag(testGUID, "again")
 	require.NoError(t, err, "changes are saved again")
+	assert.Equal(t, server.Event{Type: server.EventReload}, next())
 
 	require.NoError(t, os.Remove(path))
 	s.Poll(logger)
