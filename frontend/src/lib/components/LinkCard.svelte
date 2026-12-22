@@ -54,7 +54,7 @@
 </script>
 
 <article
-	class="relative flex flex-col gap-2 card preset-outlined-surface-200-800 bg-surface-50-950 p-4 transition hover:preset-tonal-primary {drag.guid &&
+	class="relative isolate flex flex-col gap-2 card preset-outlined-surface-200-800 bg-surface-50-950 p-4 transition hover:preset-tonal-primary {drag.guid &&
 	drag.guid === bookmark.guid
 		? 'scale-95 opacity-40'
 		: ''}"
@@ -62,6 +62,13 @@
 	{ondragstart}
 	ondragend={() => (drag.guid = undefined)}
 >
+	<!-- Behind the text and out of the layout, so nothing moves when it loads.
+	     Most icons have 32 pixels; larger than this they look blurry. -->
+	{#key site}
+		{#if site}
+			<Favicon {url} {site} class="absolute inset-0 -z-10 m-auto size-12 opacity-50" />
+		{/if}
+	{/key}
 	<a
 		href={url}
 		target="_blank"
@@ -75,13 +82,9 @@
 				? 'pe-6'
 				: ''}"
 		>
-			{#key site}{#if site}<Favicon
-						{url}
-						{site}
-						class="me-1.5 inline-block size-4 align-[-0.125em]"
-					/>{/if}{/key}<Highlight text={bookmark.title || host} />
+			<Highlight text={bookmark.title || host} />
 		</span>
-		<span class="text-xs break-all text-surface-600-400 {search.terms.length ? '' : 'truncate'}">
+		<span class="text-xs break-all {search.terms.length ? '' : 'truncate'}">
 			<Highlight text={shownUrl} />
 		</span>
 	</a>
