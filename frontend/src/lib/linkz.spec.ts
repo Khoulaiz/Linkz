@@ -700,6 +700,7 @@ describe('settings', () => {
 		linkz_file: '~/l.json',
 		linkz_password: '',
 		poll_interval: '',
+		favicons: true,
 		bindExtern: false,
 		password: '',
 		write_password: ''

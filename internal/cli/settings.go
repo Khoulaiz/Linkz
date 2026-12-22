@@ -21,7 +21,7 @@ import (
 
 // settingsKeys are the config file keys the settings dialog writes, in the
 // order new ones are added to the file.
-var settingsKeys = []string{"linkz_file", "linkz_password", "poll_interval", "bindExtern", "password", "write_password"}
+var settingsKeys = []string{"linkz_file", "linkz_password", "poll_interval", "favicons", "bindExtern", "password", "write_password"}
 
 // configSettings is the config file behind the settings dialog (see
 // server.Settings). It is safe for concurrent use.
@@ -91,6 +91,7 @@ func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, err
 		"linkz_file":     c.LinkzFile,
 		"linkz_password": c.LinkzPassword,
 		"poll_interval":  c.PollInterval,
+		"favicons":       c.Favicons,
 		"bindExtern":     c.BindExtern,
 		"password":       c.Password,
 		"write_password": c.WritePassword,
@@ -130,6 +131,7 @@ func (s *configSettings) view(data []byte) (server.SettingsView, error) {
 			LinkzFile:     v["linkz_file"],
 			LinkzPassword: v["linkz_password"],
 			PollInterval:  v["poll_interval"],
+			Favicons:      v["favicons"] != "false",
 			BindExtern:    v["bindExtern"] == "true",
 			Password:      v["password"],
 			WritePassword: v["write_password"],
@@ -173,8 +175,8 @@ func readConfigFile(path string) ([]byte, iofs.FileMode, error) {
 
 // setConfigValues returns the config file contents data with the settingsKeys
 // set to values: a line "key = value" replaces the first line that sets key,
-// or is added at the end. An empty string or false removes the key, so the
-// default applies. Comments and other lines stay as they are.
+// or is added at the end. The default (an empty string, false, but true for
+// favicons) removes the key. Comments and other lines stay as they are.
 //
 // shortcut: works line by line, so a value spread over several lines (a TOML
 // multi-line string) is not removed whole; the dialog never writes one.
@@ -186,7 +188,7 @@ func setConfigValues(data []byte, values map[string]any) ([]byte, error) {
 	for _, key := range settingsKeys {
 		value := values[key]
 		var line string
-		if value != "" && value != false {
+		if value != "" && value != (key == "favicons") {
 			b, err := toml.Marshal(map[string]any{key: value})
 			if err != nil {
 				return nil, fmt.Errorf("encode %s: %w", key, err)

@@ -1,4 +1,5 @@
 <script lang="ts">
+	import type { Snippet } from 'svelte';
 	import { Dialog, Portal, Switch } from '@skeletonlabs/skeleton-svelte';
 	import Icon from '@iconify/svelte';
 	import settingsIcon from '@iconify-icons/lucide/settings';
@@ -23,6 +24,7 @@
 			linkz_file: '',
 			linkz_password: '',
 			poll_interval: '',
+			favicons: true,
 			bindExtern: false,
 			password: '',
 			write_password: ''
@@ -112,6 +114,15 @@
 	</label>
 {/snippet}
 
+{#snippet group(title: string, content: Snippet)}
+	<fieldset class="card border border-surface-300-700 px-4 pt-2 pb-4">
+		<legend class="px-2 font-semibold">{title}</legend>
+		<div class="grid gap-x-8 gap-y-4 md:grid-cols-2">
+			{@render content()}
+		</div>
+	</fieldset>
+{/snippet}
+
 <Dialog
 	{open}
 	onOpenChange={(e) => {
@@ -126,7 +137,7 @@
 		<Dialog.Backdrop class="fixed inset-0 z-50 bg-surface-950/50" />
 		<Dialog.Positioner class="fixed inset-0 z-50 flex items-center justify-center p-4">
 			<Dialog.Content
-				class="max-h-[90dvh] w-full max-w-lg overflow-y-auto card bg-surface-100-900 p-6 shadow-xl"
+				class="max-h-[90dvh] w-full max-w-lg overflow-y-auto card bg-surface-100-900 p-6 shadow-xl md:max-w-4xl"
 			>
 				<form class="space-y-4" onsubmit={save}>
 					<Dialog.Title class="h4">Settings</Dialog.Title>
@@ -151,95 +162,117 @@
 							</span>
 						</Dialog.Description>
 
-						<label class="label">
-							<span class="label-text">Port</span>
-							<input class="input" type="number" value={settings.port} readonly disabled />
-							<span class="text-xs text-surface-600-400">
-								Change it in the config file (<code class="code">port</code>) or with the
-								<code class="code">-port</code> switch.
-							</span>
-							{@render override('port')}
-						</label>
+						{#snippet server()}
+							<label class="label md:col-span-2">
+								<span class="label-text">Linkz file</span>
+								<input
+									class="input"
+									type="text"
+									placeholder="~/bookmarks/linkz.json"
+									spellcheck="false"
+									bind:value={config.linkz_file}
+								/>
+								<span class="text-xs text-surface-600-400">
+									The bookmarks file. A leading “~” stands for your home directory.
+								</span>
+								{@render override('linkz_file')}
+							</label>
+							<label class="label">
+								<span class="label-text">Port</span>
+								<input class="input" type="number" value={settings?.port} readonly disabled />
+								<span class="text-xs text-surface-600-400">
+									Change it in the config file (<code class="code">port</code>) or with the
+									<code class="code">-port</code> switch.
+								</span>
+								{@render override('port')}
+							</label>
+							<label class="label">
+								<span class="label-text">Check for changes every</span>
+								<input
+									class="input"
+									type="text"
+									placeholder="5s"
+									spellcheck="false"
+									bind:value={config.poll_interval}
+								/>
+								<span class="text-xs text-surface-600-400">
+									How often Linkz looks for changes made by other programs, like “500ms”, “5s” or
+									“1m”; “0” turns it off. Empty means 5s.
+								</span>
+							</label>
+						{/snippet}
+						{@render group('Server', server)}
 
-						<label class="label">
-							<span class="label-text">Linkz file</span>
-							<input
-								class="input"
-								type="text"
-								placeholder="~/bookmarks/linkz.json"
-								spellcheck="false"
-								bind:value={config.linkz_file}
-							/>
-							<span class="text-xs text-surface-600-400">
-								The bookmarks file. A leading “~” stands for your home directory.
-							</span>
-							{@render override('linkz_file')}
-						</label>
-
-						{@render secret(
-							'linkz_password',
-							'Linkz file password',
-							'Encrypts the linkz file on disk. A lost password cannot be recovered.'
-						)}
-						<p class="flex gap-2 card preset-tonal-warning p-2 text-xs" role="note">
-							<Icon icon={warningIcon} class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-							<span>
-								Setting or changing this password encrypts the linkz file. If you share the file
-								with other Linkz servers through sync, they cannot read it any more until they use
-								the same password.
-							</span>
-						</p>
-
-						<label class="label">
-							<span class="label-text">Check for changes every</span>
-							<input
-								class="input"
-								type="text"
-								placeholder="5s"
-								spellcheck="false"
-								bind:value={config.poll_interval}
-							/>
-							<span class="text-xs text-surface-600-400">
-								How often Linkz looks for changes made by other programs, like “500ms”, “5s” or
-								“1m”; “0” turns it off. Empty means 5s.
-							</span>
-						</label>
-
-						<div class="space-y-1">
-							<Switch
-								checked={config.bindExtern}
-								onCheckedChange={(e) => (config.bindExtern = e.checked)}
-							>
-								<Switch.Control>
-									<Switch.Thumb />
-								</Switch.Control>
-								<Switch.Label class="text-sm">Allow access from other computers</Switch.Label>
-								<Switch.HiddenInput />
-							</Switch>
-							<p class="text-xs text-surface-600-400">
-								Listens on all network interfaces instead of only this computer.
-							</p>
-							{#if config.bindExtern && !config.password}
-								<p class="flex gap-1.5 text-xs text-warning-700-300">
-									<Icon icon={warningIcon} class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-									<span>
-										Without a password anyone on your network can read and change your bookmarks.
-									</span>
+						{#snippet security()}
+							<div class="space-y-1 md:col-span-2">
+								<Switch
+									checked={config.bindExtern}
+									onCheckedChange={(e) => (config.bindExtern = e.checked)}
+								>
+									<Switch.Control class="h-4 w-8">
+										<Switch.Thumb />
+									</Switch.Control>
+									<Switch.Label class="text-sm">Allow access from other computers</Switch.Label>
+									<Switch.HiddenInput />
+								</Switch>
+								<p class="text-xs text-surface-600-400">
+									Listens on all network interfaces instead of only this computer.
 								</p>
-							{/if}
-							{@render override('bindExtern')}
-						</div>
+								{#if config.bindExtern && !config.password}
+									<p class="flex gap-1.5 text-xs text-warning-700-300">
+										<Icon icon={warningIcon} class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
+										<span>
+											Without a password anyone on your network can read and change your bookmarks.
+										</span>
+									</p>
+								{/if}
+								{@render override('bindExtern')}
+							</div>
+							{@render secret(
+								'password',
+								'Password',
+								'Needed to see anything, with the user name “read”. Empty lets everyone read.'
+							)}
+							{@render secret(
+								'write_password',
+								'Write password',
+								'Needed to change bookmarks and settings, with the user name “write”. Empty lets everyone who may read also write.'
+							)}
+							{@render secret(
+								'linkz_password',
+								'Linkz file password',
+								'Encrypts the linkz file on disk. A lost password cannot be recovered.'
+							)}
+							<p class="flex gap-2 self-center card preset-tonal-warning p-2 text-xs" role="note">
+								<Icon icon={warningIcon} class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+								<span>
+									Setting or changing this password encrypts the linkz file. If you share the file
+									with other Linkz servers through sync, they cannot read it any more until they use
+									the same password.
+								</span>
+							</p>
+						{/snippet}
+						{@render group('Security', security)}
 
-						{@render secret(
-							'password',
-							'Password',
-							'Needed to see anything, with the user name “read”. Empty lets everyone read.'
-						)}
-						{@render secret(
-							'write_password',
-							'Write password',
-							'Needed to change bookmarks and settings, with the user name “write”. Empty lets everyone who may read also write.'
-						)}
+						{#snippet features()}
+							<div class="space-y-1 md:col-span-2">
+								<Switch
+									checked={config.favicons}
+									onCheckedChange={(e) => (config.favicons = e.checked)}
+								>
+									<Switch.Control class="h-4 w-8">
+										<Switch.Thumb />
+									</Switch.Control>
+									<Switch.Label class="text-sm">Show site icons</Switch.Label>
+									<Switch.HiddenInput />
+								</Switch>
+								<p class="text-xs text-surface-600-400">
+									Linkz asks the bookmarked sites for their icons. Turned off, it never contacts
+									them. Reload open pages after a change.
+								</p>
+							</div>
+						{/snippet}
+						{@render group('Features', features)}
 					{/if}
 
 					{#if settings && error}

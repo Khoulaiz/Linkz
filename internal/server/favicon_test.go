@@ -86,3 +86,10 @@ func TestFaviconDark(t *testing.T) {
 	assert.Equal(t, "dark", w.Body.String())
 	assert.Equal(t, "dark", w.Header().Get("Linkz-Favicon-Theme"))
 }
+
+func TestFaviconOff(t *testing.T) {
+	h := NewFaviconHandler(fakeURLs{"https://a.example"}, nil, discardLogger())
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, FaviconPath+"?url=https%3A%2F%2Fa.example", nil))
+	assert.Equal(t, http.StatusNoContent, w.Code)
+}

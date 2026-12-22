@@ -123,7 +123,8 @@ export async function loadFavicon(
 	const src = `/favicon?url=${encodeURIComponent(url)}&theme=${mode}`;
 	try {
 		for (let wait = 250; wait <= 16_000; wait *= 2) {
-			const res = await fetchFn(src, { priority: 'low' });
+			// no-cache asks the server first, which may have icons turned off by now.
+			const res = await fetchFn(src, { priority: 'low', cache: 'no-cache' });
 			await res.blob(); // read to the end, so the image comes from the browser's cache
 			if (res.status === 200) {
 				return { src, dark: res.headers.get('Linkz-Favicon-Theme') === 'dark' };
@@ -507,6 +508,7 @@ export interface Config {
 	linkz_file: string;
 	linkz_password: string;
 	poll_interval: string;
+	favicons: boolean;
 	bindExtern: boolean;
 	password: string;
 	write_password: string;

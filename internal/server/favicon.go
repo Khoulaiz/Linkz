@@ -27,7 +27,8 @@ type URLs interface {
 // faviconThemeHeader is set to dark for an icon made for a dark background.
 const faviconThemeHeader = "Linkz-Favicon-Theme"
 
-// NewFaviconHandler returns the handler for FaviconPath. It is safe for
+// NewFaviconHandler returns the handler for FaviconPath. If icons is nil, no
+// bookmark has an icon and nothing is looked up. The handler is safe for
 // concurrent use as long as bookmarks and icons are.
 func NewFaviconHandler(bookmarks URLs, icons Favicons, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
@@ -51,6 +52,10 @@ func NewFaviconHandler(bookmarks URLs, icons Favicons, logger *slog.Logger) http
 		// Only bookmarks, so nobody can make the server call any address.
 		if !bookmarks.HasURL(link) {
 			writeJSON(w, http.StatusNotFound, map[string]string{"error": "not a bookmark"}, logger)
+			return
+		}
+		if icons == nil {
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 		icon, done := icons.Get(r.Context(), link, r.URL.Query().Get("theme") == "dark")

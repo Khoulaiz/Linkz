@@ -25,6 +25,11 @@
 # checking off. Default: "5s".
 # poll_interval = "5s"
 
+# favicons makes Linkz ask the bookmarked sites for their icons and show them
+# next to the bookmarks. Set it to false to never contact these sites; the
+# bookmarks then show only their titles. Default: true.
+# favicons = true
+
 # port is the TCP port of the web server (1-65535). Default: 8888.
 # The -port flag overrides it.
 # port = 8888

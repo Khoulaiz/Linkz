@@ -20,6 +20,8 @@ type Config struct {
 	LinkzFile     string `json:"linkz_file"`
 	LinkzPassword string `json:"linkz_password"`
 	PollInterval  string `json:"poll_interval"`
+	// Favicons is true if it is not in the file.
+	Favicons      bool   `json:"favicons"`
 	BindExtern    bool   `json:"bindExtern"`
 	Password      string `json:"password"`
 	WritePassword string `json:"write_password"`
@@ -70,7 +72,7 @@ func NewSettingsHandler(settings Settings, logger *slog.Logger) http.Handler {
 		if !allowSettings(w, r, logger) {
 			return
 		}
-		var c Config
+		c := Config{Favicons: true} // for a page from before the setting existed
 		if !readJSON(w, r, &c, logger) {
 			return
 		}

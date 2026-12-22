@@ -74,6 +74,9 @@ type options struct {
 	// pollInterval is how often the linkz file is checked for changes made
 	// by others; 0 turns it off. Only settable from the config file.
 	pollInterval time.Duration
+	// favicons makes the server fetch the icons of the bookmarked sites.
+	// Only settable from the config file.
+	favicons bool
 	// linkzPassword, if set, encrypts the linkz file (see package vault).
 	// Like password, it is only settable from the config file.
 	linkzPassword string
@@ -214,6 +217,7 @@ func watchConfig(ctx context.Context, path string, current options, parse func()
 func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Logger) *ff.Command {
 	opts.port = DefaultPort
 	opts.pollInterval = DefaultPollInterval
+	opts.favicons = true
 
 	stdFS := flag.NewFlagSet("Linkz", flag.ContinueOnError)
 	stdFS.StringVar(&opts.configPath, "config", defaultConfigPath, "path to config file")
@@ -307,7 +311,7 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 			}
 			// Ends with ctx, when the server stops.
 			go bookmarks.Watch(ctx, opts.pollInterval, logger)
-			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, opts.writePassword, bookmarks, settings, logger)
+			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, opts.writePassword, opts.favicons, bookmarks, settings, logger)
 		},
 	}
 }
@@ -315,11 +319,12 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 // serve runs the web server on port until ctx is cancelled. bookmarks is
 // served under /data and changed through the API (see server.NewHandler),
 // settings under server.SettingsPath and the icons of the bookmarked sites
-// under server.FaviconPath. Unless bindExtern is set, the server listens on localhost only and rejects requests for other
+// under server.FaviconPath, or none unless favicons is set. Unless bindExtern
+// is set, the server listens on localhost only and rejects requests for other
 // host names; with bindExtern it listens on all interfaces. A non-empty
 // password requires HTTP Digest auth for every request, a non-empty
 // writePassword for every change (see server.DigestAuth).
-func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, bookmarks *store, settings server.Settings, logger *slog.Logger) error {
+func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, favicons bool, bookmarks *store, settings server.Settings, logger *slog.Logger) error {
 	host := "localhost"
 	if bindExtern {
 		host = ""
@@ -336,7 +341,11 @@ func serve(ctx context.Context, port uint16, bindExtern bool, password, writePas
 	}
 	mux := http.NewServeMux()
 	mux.Handle(server.SettingsPath, server.NewSettingsHandler(settings, logger))
-	mux.Handle(server.FaviconPath, server.NewFaviconHandler(bookmarks, favicon.New(logger), logger))
+	var icons server.Favicons
+	if favicons {
+		icons = favicon.New(logger)
+	}
+	mux.Handle(server.FaviconPath, server.NewFaviconHandler(bookmarks, icons, logger))
 	mux.Handle("/", server.NewHandler(bookmarks, ui, logger))
 	var handler http.Handler = mux
 	if password != "" || writePassword != "" {
@@ -372,6 +381,12 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 					return err
 				}
 				opts.pollInterval = d
+				return nil
+			case "favicons":
+				if value != "true" && value != "false" {
+					return fmt.Errorf("%w: favicons = %q, want true or false", ErrInvalidConfigValue, value)
+				}
+				opts.favicons = value == "true"
 				return nil
 			case "linkz_password":
 				opts.linkzPassword = value

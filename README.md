@@ -126,6 +126,7 @@ mkdir -p ~/.config/linkz
 | `linkz_file` | The bookmarks file, if none is given on the command line |
 | `linkz_password` | Encrypts the bookmarks file |
 | `poll_interval` | How often to check the file for changes (default `5s`) |
+| `favicons` | Fetches the icons of the bookmarked sites (default `true`) |
 | `port` | Port of the web server (default `8888`) |
 | `bindExtern` | Makes Linkz reachable from other computers (default `false`) |
 | `password` | Asks for a password to read and change bookmarks (user `read`) |
@@ -157,7 +158,7 @@ With up to a few thousand bookmarks, Linkz uses about 10 to 25 MiB of memory and
 
 By default, only your own computer can reach Linkz. If you turn on `bindExtern`, set a `password` too. Linkz uses plain HTTP, so anyone who can read the network traffic can see your bookmarks. Only use it in a network you trust.
 
-To show the icon of a site next to a bookmark, the Linkz server asks that site for it when the bookmark comes into view. So those sites see a request from the computer Linkz runs on. Linkz keeps the icons in memory only, not in the bookmarks file.
+To show the icon of a site next to a bookmark, the Linkz server asks that site for it when the bookmark comes into view. So those sites see a request from the computer Linkz runs on. Linkz keeps the icons in memory only, not in the bookmarks file. Set `favicons = false` to turn this off.
 
 ## Start at login
 

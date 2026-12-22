@@ -36,6 +36,17 @@ func TestSetConfigValues(t *testing.T) {
 			want:   "port = 1",
 		},
 		{
+			name:   "favicons off is written",
+			values: map[string]any{"favicons": false},
+			want:   "favicons = false\n",
+		},
+		{
+			name:   "favicons on is the default",
+			file:   "favicons = false\nport = 1\n",
+			values: map[string]any{"favicons": true},
+			want:   "port = 1\n",
+		},
+		{
 			name:   "adds after a last line without newline",
 			file:   "port = 1",
 			values: map[string]any{"poll_interval": "1m"},
@@ -81,6 +92,7 @@ func TestSaveSettings(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, linkzFile, opts.linkzFile)
 	assert.Equal(t, `p"w`, opts.password)
+	assert.False(t, opts.favicons)
 
 	for name, c := range map[string]server.Config{
 		"bad poll interval":         {LinkzFile: linkzFile, PollInterval: "soon"},
@@ -111,6 +123,17 @@ func TestSaveSettingsRefusesWrongLinkzPassword(t *testing.T) {
 	require.ErrorIs(t, err, server.ErrInvalidSettings, "an encrypted file needs the password")
 	_, err = s.SaveSettings(server.Config{LinkzPassword: "secret"})
 	require.NoError(t, err, "the argument stands in for linkz_file")
+}
+
+func TestSettingsFavicons(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.toml")
+	s := &configSettings{path: path}
+	for config, want := range map[string]bool{"": true, "favicons = true": true, "favicons = false": false} {
+		require.NoError(t, os.WriteFile(path, []byte(config), 0o600))
+		view, err := s.Settings()
+		require.NoError(t, err)
+		assert.Equal(t, want, view.Config.Favicons, config)
+	}
 }
 
 func TestSettingsOverrides(t *testing.T) {

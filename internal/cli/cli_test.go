@@ -860,6 +860,7 @@ func TestParsePassword(t *testing.T) {
 		{name: "config", files: map[string]string{defaultConfigFile: "password = \"fromconfig\"\n"}, want: "fromconfig"},
 		{name: "write password", files: map[string]string{defaultConfigFile: "write_password = \"w\"\n"}, wantWrite: "w"},
 		{name: "no command-line flag", args: []string{"-password", "fromflag"}, wantErr: "password"},
+		{name: "no favicons command-line flag", args: []string{"-favicons=false"}, wantErr: "favicons"},
 		{name: "no write command-line flag", args: []string{"-write_password", "fromflag"}, wantErr: "write_password"},
 	}
 
@@ -1304,7 +1305,7 @@ func mustReadFile(t *testing.T, path string) []byte {
 func TestExampleConfigParses(t *testing.T) {
 	setting := regexp.MustCompile(`(?m)^# (\w+ = )`)
 	config := setting.ReplaceAllString(string(example.ConfigTOML), "$1")
-	require.Len(t, setting.FindAllString(string(example.ConfigTOML), -1), 7, "settings in the example")
+	require.Len(t, setting.FindAllString(string(example.ConfigTOML), -1), 8, "settings in the example")
 
 	got := runCLI(t, map[string]string{defaultConfigFile: config}, "-schema")
 
@@ -1482,6 +1483,23 @@ func TestPollIntervalConfig(t *testing.T) {
 			}
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, opts.pollInterval)
+		})
+	}
+}
+
+func TestFaviconsConfig(t *testing.T) {
+	for config, want := range map[string]bool{"": true, "favicons = true": true, "favicons = false": false} {
+		t.Run(config, func(t *testing.T) {
+			cfg := filepath.Join(t.TempDir(), "c.toml")
+			require.NoError(t, os.WriteFile(cfg, []byte(config+"\n"), 0o600))
+			var opts options
+			cmd := newCommand(&opts, testVersion, io.Discard, slog.New(slog.DiscardHandler))
+			require.NoError(t, parseArgs(cmd, &opts, []string{"-config", cfg}))
+			assert.Equal(t, want, opts.favicons)
+
+			require.NoError(t, os.WriteFile(cfg, []byte("favicons = \"maybe\"\n"), 0o600))
+			cmd = newCommand(&opts, testVersion, io.Discard, slog.New(slog.DiscardHandler))
+			require.ErrorIs(t, parseArgs(cmd, &opts, []string{"-config", cfg}), ErrInvalidConfigValue)
 		})
 	}
 }
