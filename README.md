@@ -157,6 +157,8 @@ With up to a few thousand bookmarks, Linkz uses about 10 to 25 MiB of memory and
 
 By default, only your own computer can reach Linkz. If you turn on `bindExtern`, set a `password` too. Linkz uses plain HTTP, so anyone who can read the network traffic can see your bookmarks. Only use it in a network you trust.
 
+To show the icon of a site next to a bookmark, the Linkz server asks that site for it when the bookmark comes into view. So those sites see a request from the computer Linkz runs on. Linkz keeps the icons in memory only, not in the bookmarks file.
+
 ## Start at login
 
 First set `linkz_file` in the [config file](#configuration). Each system has its own scripts in the `install` folder of the archive. Each `install` script takes the path to the program. Without a path, it uses the `Linkz` it finds on your PATH, or else `~/bin/Linkz` (on Windows: the `Linkz.exe` in the unpacked archive). Running it again replaces the earlier setup.

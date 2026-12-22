@@ -308,6 +308,13 @@ func (s *store) JSON() []byte {
 	return s.data
 }
 
+// HasURL reports whether url is bookmarked.
+func (s *store) HasURL(url string) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.loaded.File.HasURL(url)
+}
+
 // AddTag adds tag to the bookmark with guid and rewrites the linkz file.
 // See change for when nothing changes.
 func (s *store) AddTag(guid, tag string) ([]string, error) {

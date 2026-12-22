@@ -98,6 +98,34 @@ export function hostname(url: string): string {
 	}
 }
 
+/** siteOf returns the site that url belongs to, or undefined if url is not a web address. */
+export function siteOf(url: string): string | undefined {
+	return /^https?:/i.test(url) && URL.canParse(url) ? new URL(url).origin : undefined;
+}
+
+/**
+ * loadFavicon returns the address of the icon for the bookmark with url, or
+ * undefined if there is none; it never throws. The server answers 202 while
+ * it looks for the icon, so this asks again, less often each time.
+ */
+export async function loadFavicon(
+	url: string,
+	fetchFn: typeof fetch = fetch
+): Promise<string | undefined> {
+	const src = `/favicon?url=${encodeURIComponent(url)}`;
+	try {
+		for (let wait = 250; wait <= 16_000; wait *= 2) {
+			const res = await fetchFn(src, { priority: 'low' });
+			await res.blob(); // read to the end, so the image comes from the browser's cache
+			if (res.status !== 202) return res.status === 200 ? src : undefined;
+			await new Promise((r) => setTimeout(r, wait));
+		}
+	} catch {
+		// Without an icon the bookmark just shows its title.
+	}
+	return undefined;
+}
+
 /** loadLinkz fetches the linkz file from the server. */
 export async function loadLinkz(fetchFn: typeof fetch = fetch): Promise<LinkzFile> {
 	const res = await fetchFn('/data');

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
 	findByUrl,
 	sortLinks,
@@ -17,6 +17,8 @@ import {
 	findFolder,
 	folderTree,
 	highlight,
+	loadFavicon,
+	siteOf,
 	hostname,
 	links,
 	isFolder,
@@ -140,6 +142,50 @@ describe('isFolder', () => {
 		[{ children: [{ url: 'a' }] }, true]
 	])('%o is %s', (b, want) => {
 		expect(isFolder(b)).toBe(want);
+	});
+});
+
+describe('siteOf', () => {
+	it.each([
+		['https://www.example.com/a/b?q=1#x', 'https://www.example.com'],
+		['http://localhost:8888/ui', 'http://localhost:8888'],
+		['https://user:secret@example.com/', 'https://example.com'],
+		['javascript:alert(1)', undefined],
+		['mailto:a@example.com', undefined],
+		['https://', undefined],
+		['', undefined]
+	])('%s', (url, want) => {
+		expect(siteOf(url)).toBe(want);
+	});
+});
+
+describe('loadFavicon', () => {
+	const src = '/favicon?url=https%3A%2F%2Fa.example%2F%3Fb%3D1%26c';
+	it.each([
+		['found', [200], src],
+		['found after waiting', [202, 202, 200], src],
+		['no icon', [204], undefined],
+		['no icon after waiting', [202, 204], undefined],
+		['not a bookmark', [404], undefined],
+		['never found', Array(7).fill(202), undefined],
+		['server gone', [], undefined]
+	] as [string, number[], string | undefined][])('%s', async (_, statuses, want) => {
+		vi.useFakeTimers();
+		try {
+			const left = [...statuses];
+			const fetchFn = vi.fn(async () => {
+				const status = left.shift();
+				if (!status) throw new TypeError('Failed to fetch');
+				return new Response(null, { status });
+			});
+			const got = loadFavicon('https://a.example/?b=1&c', fetchFn);
+			await vi.runAllTimersAsync();
+			expect(await got).toBe(want);
+			expect(left).toEqual([]);
+			expect(fetchFn).toHaveBeenCalledWith(src, expect.anything());
+		} finally {
+			vi.useRealTimers();
+		}
 	});
 });
 

@@ -170,6 +170,13 @@ func TestFind(t *testing.T) {
 	assert.Equal(t, []string{"t"}, f.Bookmarks[1].Children[0].Tags, "Find returns the bookmark itself, not a copy")
 }
 
+func TestHasURL(t *testing.T) {
+	f := &File{Bookmarks: []Bookmark{{Title: "folder", Children: []Bookmark{{URL: "https://a.example/x"}}}}}
+	assert.True(t, f.HasURL("https://a.example/x"))
+	assert.False(t, f.HasURL("https://a.example/"))
+	assert.False(t, f.HasURL(""), "a folder without a URL does not count")
+}
+
 func TestEdit(t *testing.T) {
 	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
 	ptr := func(s string) *string { return &s }

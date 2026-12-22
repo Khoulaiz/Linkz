@@ -3,7 +3,8 @@
 	import pencilIcon from '@iconify-icons/lucide/pencil';
 	import pinIcon from '@iconify-icons/lucide/pin';
 	import { drag, editing as editDialog, linkzData, search } from '#lib/data.svelte.ts';
-	import { hostname, pinBookmark, saveTag, type Bookmark } from '#lib/linkz.ts';
+	import { hostname, pinBookmark, saveTag, siteOf, type Bookmark } from '#lib/linkz.ts';
+	import Favicon from './Favicon.svelte';
 	import Highlight from './Highlight.svelte';
 	import TagAdder from './TagAdder.svelte';
 
@@ -45,6 +46,7 @@
 
 	const url = $derived(bookmark.url ?? '');
 	const host = $derived(hostname(url));
+	const site = $derived(siteOf(url));
 	// While searching, show the whole URL so matches outside the host are visible.
 	/** tagMatches reports whether a #word search term is found in tag. */
 	const tagMatches = (tag: string) => search.terms.some((t) => t.tag && tag.search(t.re) >= 0);
@@ -73,7 +75,9 @@
 				? 'pe-6'
 				: ''}"
 		>
-			<Highlight text={bookmark.title || host} />
+			{#key site}{#if site}<Favicon {url} {site} />{/if}{/key}<Highlight
+				text={bookmark.title || host}
+			/>
 		</span>
 		<span class="text-xs break-all text-surface-600-400 {search.terms.length ? '' : 'truncate'}">
 			<Highlight text={shownUrl} />

@@ -22,6 +22,7 @@ import (
 
 	"linkz/frontend"
 	"linkz/internal/example"
+	"linkz/internal/favicon"
 	"linkz/internal/schema"
 	"linkz/internal/server"
 )
@@ -313,12 +314,12 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 
 // serve runs the web server on port until ctx is cancelled. bookmarks is
 // served under /data and changed through the API (see server.NewHandler),
-// settings under server.SettingsPath. Unless bindExtern is
-// set, the server listens on localhost only and rejects requests for other
+// settings under server.SettingsPath and the icons of the bookmarked sites
+// under server.FaviconPath. Unless bindExtern is set, the server listens on localhost only and rejects requests for other
 // host names; with bindExtern it listens on all interfaces. A non-empty
 // password requires HTTP Digest auth for every request, a non-empty
 // writePassword for every change (see server.DigestAuth).
-func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, bookmarks server.Bookmarks, settings server.Settings, logger *slog.Logger) error {
+func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, bookmarks *store, settings server.Settings, logger *slog.Logger) error {
 	host := "localhost"
 	if bindExtern {
 		host = ""
@@ -335,6 +336,7 @@ func serve(ctx context.Context, port uint16, bindExtern bool, password, writePas
 	}
 	mux := http.NewServeMux()
 	mux.Handle(server.SettingsPath, server.NewSettingsHandler(settings, logger))
+	mux.Handle(server.FaviconPath, server.NewFaviconHandler(bookmarks, favicon.New(logger), logger))
 	mux.Handle("/", server.NewHandler(bookmarks, ui, logger))
 	var handler http.Handler = mux
 	if password != "" || writePassword != "" {

@@ -114,6 +114,13 @@ func (f *File) Find(guid string) *Bookmark {
 	return walk(f.Bookmarks)
 }
 
+// HasURL reports whether a bookmark at any depth has exactly this URL.
+func (f *File) HasURL(url string) bool {
+	var has func(b Bookmark) bool
+	has = func(b Bookmark) bool { return b.URL == url || slices.ContainsFunc(b.Children, has) }
+	return url != "" && slices.ContainsFunc(f.Bookmarks, has)
+}
+
 // AddTag appends tag to b, fixed as Repair does,
 // and sets UpdatedAt to now. It returns ErrInvalidTag for an empty tag and
 // ErrDuplicateTag if b has the tag already.
