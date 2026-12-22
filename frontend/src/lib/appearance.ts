@@ -44,7 +44,8 @@ function isTheme(name: string | null | undefined): name is Theme {
 	return themes.includes(name as Theme);
 }
 
-function load(key: string): string | null {
+/** load returns the value remembered in the browser under key, or null. */
+export function load(key: string): string | null {
 	try {
 		return localStorage.getItem(key);
 	} catch {
@@ -52,7 +53,8 @@ function load(key: string): string | null {
 	}
 }
 
-function store(key: string, value: string): void {
+/** store remembers value in the browser under key. */
+export function store(key: string, value: string): void {
 	try {
 		localStorage.setItem(key, value);
 	} catch {

@@ -6,7 +6,7 @@
 	import eyeIcon from '@iconify-icons/lucide/eye';
 	import eyeOffIcon from '@iconify-icons/lucide/eye-off';
 	import warningIcon from '@iconify-icons/lucide/triangle-alert';
-	import { toaster } from '#lib/data.svelte.ts';
+	import { pinnedTitles, toaster } from '#lib/data.svelte.ts';
 	import { loadSettings, saveSettings, type Config, type Settings } from '#lib/linkz.ts';
 
 	// Shows and changes the config file. Saving writes the file; the server
@@ -273,6 +273,26 @@
 							</div>
 						{/snippet}
 						{@render group('Features', features)}
+
+						{#snippet browser()}
+							<div class="space-y-1 md:col-span-2">
+								<Switch
+									checked={pinnedTitles.shown}
+									onCheckedChange={(e) => pinnedTitles.show(e.checked)}
+								>
+									<Switch.Control class="h-4 w-8">
+										<Switch.Thumb />
+									</Switch.Control>
+									<Switch.Label class="text-sm">Show titles of pinned bookmarks</Switch.Label>
+									<Switch.HiddenInput />
+								</Switch>
+								<p class="text-xs text-surface-600-400">
+									Shows the title next to the icon. Applies at once, without saving, and only in
+									this browser.
+								</p>
+							</div>
+						{/snippet}
+						{@render group('This browser', browser)}
 					{/if}
 
 					{#if settings && error}

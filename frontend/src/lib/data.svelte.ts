@@ -1,6 +1,6 @@
 // The linkz file, loaded once in the browser and shared by all routes.
 import { createToaster } from '@skeletonlabs/skeleton-svelte';
-import { currentMode, type Mode } from './appearance.ts';
+import { currentMode, load, store, type Mode } from './appearance.ts';
 import {
 	addTag,
 	loadAccess,
@@ -132,6 +132,22 @@ class Sorting {
 
 /** sorting orders the cards in every view. */
 export const sorting = new Sorting();
+
+const pinnedTitlesKey = 'linkz-pinned-titles';
+
+class PinnedTitles {
+	/** shown tells whether the pinned toolbar shows titles next to the icons, remembered in the browser. */
+	shown = $state(load(pinnedTitlesKey) === 'true');
+
+	/** show turns the titles on or off. */
+	show(shown: boolean): void {
+		this.shown = shown;
+		store(pinnedTitlesKey, String(shown));
+	}
+}
+
+/** pinnedTitles is a setting of this browser; the server does not know it. */
+export const pinnedTitles = new PinnedTitles();
 
 class Appearance {
 	/** mode is the light or dark mode in effect; AppearanceControls changes it. */

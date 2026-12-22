@@ -1,13 +1,13 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
 	import pinIcon from '@iconify-icons/lucide/pin';
-	import { drag, linkzData, search, sorting } from '#lib/data.svelte.ts';
+	import { drag, linkzData, pinnedTitles, search, sorting } from '#lib/data.svelte.ts';
 	import { filterBookmarks, hostname, siteOf, sortLinks, type Bookmark } from '#lib/linkz.ts';
 	import Favicon from './Favicon.svelte';
 	import Highlight from './Highlight.svelte';
 
 	// The pinned bookmarks as a toolbar: only the icon, or the title if there
-	// is none. Their full cards are in their folders and on the Pinned page.
+	// is none; with pinnedTitles always the title. Their full cards are in their folders and on the Pinned page.
 	// Hidden when nothing pinned matches the search.
 	let { pinned }: { pinned: Bookmark[] } = $props();
 
@@ -42,7 +42,7 @@
 						href={url}
 						target="_blank"
 						rel="noopener noreferrer"
-						class="flex h-8 max-w-48 min-w-8 items-center justify-center rounded-base px-1.5 text-sm hover:preset-tonal-primary"
+						class="flex h-8 max-w-48 min-w-8 items-center justify-center gap-1.5 rounded-base px-1.5 text-sm hover:preset-tonal-primary"
 						title="{title}&#10;{url}"
 						aria-label={title}
 						ondragstart={(e) => ondragstart(e, bookmark)}
@@ -53,11 +53,17 @@
 						{/snippet}
 						{#key site}
 							{#if site}
-								<Favicon {url} {site} class="size-5" fallback={text} />
-							{:else}
-								{@render text()}
+								<Favicon
+									{url}
+									{site}
+									class="size-5 shrink-0"
+									fallback={pinnedTitles.shown ? undefined : text}
+								/>
 							{/if}
 						{/key}
+						{#if pinnedTitles.shown || !site}
+							{@render text()}
+						{/if}
 					</a>
 				</li>
 			{/each}
