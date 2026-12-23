@@ -22,6 +22,11 @@
           "format": "date",
           "description": "Day until which the user wants to keep the bookmark, in the form YYYY-MM-DD, e.g. 2027-01-31. Missing means the bookmark does not expire."
         },
+        "defaultExpireDays": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "Only for folders: number of days after which a new bookmark created in the folder expires, unless the user changes it. Applies to neither subfolders nor existing bookmarks. Missing means new bookmarks do not expire."
+        },
         "created_at": {
           "type": "string",
           "format": "date-time",

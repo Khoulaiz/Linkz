@@ -75,14 +75,14 @@ type Bookmarks interface {
 	// Pin sets whether the bookmark with guid is pinned, saves the file and
 	// returns it as JSON. See linkz.Bookmark.SetPinned.
 	Pin(guid string, pinned bool) ([]byte, error)
-	// Edit sets the title, notes and, unless nil, the URL, the tags and
-	// the expireDate of the bookmark with guid, saves the file and returns it as JSON. See
-	// linkz.Bookmark.Edit for the errors.
-	Edit(guid, title, notes string, url *string, tags []string, expireDate *string) ([]byte, error)
+	// Edit sets the title, notes and, unless nil, the URL, the tags, the
+	// expireDate and the defaultExpireDays of the bookmark with guid, saves
+	// the file and returns it as JSON. See linkz.Bookmark.Edit for the errors.
+	Edit(guid, title, notes string, url *string, tags []string, expireDate *string, defaultExpireDays *int) ([]byte, error)
 	// AddFolder adds an empty folder to the folder with guid parent, or to
 	// the top level if parent is "", saves the file and returns it as JSON.
 	// See linkz.File.AddFolder for the errors.
-	AddFolder(parent, title, notes string) ([]byte, error)
+	AddFolder(parent, title, notes string, defaultExpireDays int) ([]byte, error)
 	// AddLink adds a bookmark like AddFolder adds a folder. See
 	// linkz.File.AddLink for the errors.
 	AddLink(parent, title, url, notes string, tags []string, expireDate string) ([]byte, error)
@@ -206,37 +206,39 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler
 
 	// POST /bookmarks/{guid}/edit sets the title and notes from the body
 	// {"title": "...", "notes": "...", "url": "...", "tags": ["..."],
-	// "expireDate": "2027-01-31"}, and the last three if they are there, and
-	// responds with the changed linkz file, like GET /data. An empty
-	// expireDate clears it.
+	// "expireDate": "2027-01-31", "defaultExpireDays": 30}, and all but the
+	// first two if they are there, and responds with the changed linkz file,
+	// like GET /data. An empty expireDate and 0 defaultExpireDays clear them.
 	mux.HandleFunc("POST /bookmarks/{guid}/edit", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Title      string   `json:"title"`
-			Notes      string   `json:"notes"`
-			URL        *string  `json:"url"`
-			Tags       []string `json:"tags"`
-			ExpireDate *string  `json:"expireDate"`
+			Title             string   `json:"title"`
+			Notes             string   `json:"notes"`
+			URL               *string  `json:"url"`
+			Tags              []string `json:"tags"`
+			ExpireDate        *string  `json:"expireDate"`
+			DefaultExpireDays *int     `json:"defaultExpireDays"`
 		}
 		if !readJSON(w, r, &body, logger) {
 			return
 		}
-		data, err := bookmarks.Edit(r.PathValue("guid"), body.Title, body.Notes, body.URL, body.Tags, body.ExpireDate)
+		data, err := bookmarks.Edit(r.PathValue("guid"), body.Title, body.Notes, body.URL, body.Tags, body.ExpireDate, body.DefaultExpireDays)
 		writeFile(w, r, data, err, logger)
 	})
 
 	// POST /folders adds an empty folder from the body {"parent": "<guid>",
-	// "title": "...", "notes": "..."}, at the top level for parent "", and
-	// responds with the changed linkz file, like GET /data.
+	// "title": "...", "notes": "...", "defaultExpireDays": 30}, at the top
+	// level for parent "", and responds with the changed linkz file, like GET /data.
 	mux.HandleFunc("POST /folders", func(w http.ResponseWriter, r *http.Request) {
 		var body struct {
-			Parent string `json:"parent"`
-			Title  string `json:"title"`
-			Notes  string `json:"notes"`
+			Parent            string `json:"parent"`
+			Title             string `json:"title"`
+			Notes             string `json:"notes"`
+			DefaultExpireDays int    `json:"defaultExpireDays"`
 		}
 		if !readJSON(w, r, &body, logger) {
 			return
 		}
-		data, err := bookmarks.AddFolder(body.Parent, body.Title, body.Notes)
+		data, err := bookmarks.AddFolder(body.Parent, body.Title, body.Notes, body.DefaultExpireDays)
 		writeFile(w, r, data, err, logger)
 	})
 
@@ -310,7 +312,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, logger *slog.
 	case errors.Is(err, linkz.ErrBookmarkNotFound):
 		status = http.StatusNotFound
 	case errors.Is(err, linkz.ErrInvalidTag), errors.Is(err, linkz.ErrInvalidURL),
-		errors.Is(err, linkz.ErrInvalidDate):
+		errors.Is(err, linkz.ErrInvalidDate), errors.Is(err, linkz.ErrInvalidDays):
 		status = http.StatusBadRequest
 	case errors.Is(err, linkz.ErrDuplicateTag), errors.Is(err, linkz.ErrNotAFolder),
 		errors.Is(err, linkz.ErrMoveIntoItself), errors.Is(err, ErrConflict):

@@ -48,10 +48,13 @@ type Bookmark struct {
 	Tags  []string `json:"tags,omitempty"`
 	// ExpireDate is the day until which the user wants to keep the bookmark,
 	// like "2027-01-31"; empty means it does not expire.
-	ExpireDate string     `json:"expireDate,omitempty"`
-	CreatedAt  time.Time  `json:"created_at,omitzero"`
-	UpdatedAt  time.Time  `json:"updated_at,omitzero"`
-	Children   []Bookmark `json:"children,omitzero"` // omitzero keeps an empty folder's []
+	ExpireDate string `json:"expireDate,omitempty"`
+	// DefaultExpireDays is, for a folder, after how many days the UI lets a
+	// new bookmark in it expire, unless the user changes that; 0 means never.
+	DefaultExpireDays int        `json:"defaultExpireDays,omitzero"`
+	CreatedAt         time.Time  `json:"created_at,omitzero"`
+	UpdatedAt         time.Time  `json:"updated_at,omitzero"`
+	Children          []Bookmark `json:"children,omitzero"` // omitzero keeps an empty folder's []
 	// OldPinned is how files up to v0.2.0 mark a pinned bookmark; Repair
 	// turns it into PinTag, so it is never written.
 	OldPinned bool `json:"pinned,omitzero"`

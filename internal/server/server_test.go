@@ -76,7 +76,7 @@ func (f *fakeBookmarks) Pin(guid string, pinned bool) ([]byte, error) {
 	return fmt.Appendf(nil, `{"pinned":%t}`, pinned), nil
 }
 
-func (f *fakeBookmarks) Edit(guid, title, notes string, url *string, tags []string, expireDate *string) ([]byte, error) {
+func (f *fakeBookmarks) Edit(guid, title, notes string, url *string, tags []string, expireDate *string, defaultExpireDays *int) ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -84,27 +84,32 @@ func (f *fakeBookmarks) Edit(guid, title, notes string, url *string, tags []stri
 		return nil, linkz.ErrBookmarkNotFound
 	}
 	b := linkz.Bookmark{URL: "https://old.example"}
-	if err := b.Edit(title, notes, url, tags, expireDate, time.Now()); err != nil {
+	if err := b.Edit(title, notes, url, tags, expireDate, defaultExpireDays, time.Now()); err != nil {
 		return nil, err
 	}
 	return json.Marshal(struct {
-		Title      string   `json:"title"`
-		Notes      string   `json:"notes"`
-		URL        string   `json:"url"`
-		Tags       []string `json:"tags,omitempty"`
-		ExpireDate string   `json:"expireDate,omitempty"`
-	}{b.Title, b.Notes, b.URL, b.Tags, b.ExpireDate})
+		Title             string   `json:"title"`
+		Notes             string   `json:"notes"`
+		URL               string   `json:"url"`
+		Tags              []string `json:"tags,omitempty"`
+		ExpireDate        string   `json:"expireDate,omitempty"`
+		DefaultExpireDays int      `json:"defaultExpireDays,omitempty"`
+	}{b.Title, b.Notes, b.URL, b.Tags, b.ExpireDate, b.DefaultExpireDays})
 }
 
-func (f *fakeBookmarks) AddFolder(parent, title, notes string) ([]byte, error) {
+func (f *fakeBookmarks) AddFolder(parent, title, notes string, defaultExpireDays int) ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
 	file := &linkz.File{Bookmarks: []linkz.Bookmark{{GUID: "b1", URL: "u"}, {GUID: "f1", Children: []linkz.Bookmark{}}}}
-	if _, err := file.AddFolder(parent, title, notes, time.Time{}); err != nil {
+	if _, err := file.AddFolder(parent, title, notes, defaultExpireDays, time.Time{}); err != nil {
 		return nil, err
 	}
-	return json.Marshal(map[string]string{"parent": parent, "title": title})
+	out := map[string]any{"parent": parent, "title": title}
+	if defaultExpireDays != 0 {
+		out["defaultExpireDays"] = defaultExpireDays
+	}
+	return json.Marshal(out)
 }
 
 func (f *fakeBookmarks) AddLink(parent, title, url, notes string, tags []string, expireDate string) ([]byte, error) {
@@ -415,6 +420,8 @@ func TestEditEndpoint(t *testing.T) {
 		{name: "tags edited", path: "/bookmarks/b1/edit", body: `{"tags":["a b","a_b","c"]}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":"","url":"https://old.example","tags":["a_b","c"]}`},
 		{name: "expiration set", path: "/bookmarks/b1/edit", body: `{"expireDate":"2027-01-31"}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":"","url":"https://old.example","expireDate":"2027-01-31"}`},
 		{name: "invalid expiration", path: "/bookmarks/b1/edit", body: `{"expireDate":"31.01.2027"}`, wantStatus: http.StatusBadRequest},
+		{name: "default expiration set", path: "/bookmarks/b1/edit", body: `{"defaultExpireDays":30}`, wantStatus: http.StatusOK, wantBody: `{"title":"","notes":"","url":"https://old.example","defaultExpireDays":30}`},
+		{name: "invalid default expiration", path: "/bookmarks/b1/edit", body: `{"defaultExpireDays":-1}`, wantStatus: http.StatusBadRequest},
 		{name: "invalid url", path: "/bookmarks/b1/edit", body: `{"url":"new.example"}`, wantStatus: http.StatusBadRequest},
 		{name: "unknown bookmark", path: "/bookmarks/x/edit", body: `{"title":"T"}`, wantStatus: http.StatusNotFound},
 		{name: "not JSON", path: "/bookmarks/b1/edit", body: `x`, wantStatus: http.StatusBadRequest},
@@ -452,6 +459,8 @@ func TestAddFolderEndpoint(t *testing.T) {
 	}{
 		{name: "in folder", body: `{"parent":"f1","title":"New"}`, wantStatus: http.StatusOK, wantBody: `{"parent":"f1","title":"New"}`},
 		{name: "at top level", body: `{"parent":"","title":"New"}`, wantStatus: http.StatusOK, wantBody: `{"parent":"","title":"New"}`},
+		{name: "with default expiration", body: `{"parent":"","title":"New","defaultExpireDays":30}`, wantStatus: http.StatusOK, wantBody: `{"parent":"","title":"New","defaultExpireDays":30}`},
+		{name: "invalid default expiration", body: `{"parent":"","defaultExpireDays":-1}`, wantStatus: http.StatusBadRequest},
 		{name: "unknown parent", body: `{"parent":"x"}`, wantStatus: http.StatusNotFound},
 		{name: "parent is a link", body: `{"parent":"b1"}`, wantStatus: http.StatusConflict},
 		{name: "not JSON", body: `x`, wantStatus: http.StatusBadRequest},

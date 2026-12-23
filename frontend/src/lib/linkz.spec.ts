@@ -7,6 +7,7 @@ import {
 	pinnedBookmarks,
 	addFolder,
 	addLink,
+	defaultExpireDate,
 	deleteBookmark,
 	findBookmark,
 	addTag,
@@ -155,6 +156,18 @@ describe('expiredBookmarks', () => {
 		const folder = { guid: 'f', expireDate: '2027-01-01', children: [never, past] };
 
 		expect(expiredBookmarks([today, folder, never], now)).toEqual([past]);
+	});
+});
+
+describe('defaultExpireDate', () => {
+	it('counts the days of the folder itself from today', () => {
+		const now = new Date(2027, 0, 31, 12);
+		const sub = { guid: 's', children: [] };
+		const tmp = { guid: 't', defaultExpireDays: 30, children: [sub] };
+
+		expect(defaultExpireDate([tmp], 't', now)).toBe('2027-03-02');
+		expect(defaultExpireDate([tmp], 's', now)).toBe('');
+		expect(defaultExpireDate([tmp], '', now)).toBe('');
 	});
 });
 

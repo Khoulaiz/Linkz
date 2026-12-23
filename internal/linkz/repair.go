@@ -99,6 +99,8 @@ var (
 	ErrInvalidURL = errors.New("invalid URL")
 	// ErrInvalidDate is returned for a date that is not like "2027-01-31".
 	ErrInvalidDate = errors.New("invalid date")
+	// ErrInvalidDays is returned for a negative number of days.
+	ErrInvalidDays = errors.New("invalid number of days")
 )
 
 // Find returns the bookmark with guid at any depth, or nil.
@@ -162,11 +164,12 @@ func (b *Bookmark) SetPinned(pinned bool, now time.Time) {
 // Edit sets b's title, notes and, unless link is nil, its URL, all without
 // surrounding white space, and unless tags is nil, its tags, fixed like
 // Repair does and without empty ones, and unless expireDate is nil, its
-// ExpireDate, which "" clears. It sets UpdatedAt to now if that changes b. A
-// URL must be absolute, like "https://example.com"; only a folder may have
-// none. Edit returns ErrInvalidURL or ErrInvalidDate and leaves b alone
-// otherwise.
-func (b *Bookmark) Edit(title, notes string, link *string, tags []string, expireDate *string, now time.Time) error {
+// ExpireDate, which "" clears, and unless defaultExpireDays is nil, its
+// DefaultExpireDays, which 0 clears. It sets UpdatedAt to now if that changes
+// b. A URL must be absolute, like "https://example.com"; only a folder may
+// have none. Edit returns ErrInvalidURL, ErrInvalidDate or ErrInvalidDays and
+// leaves b alone otherwise.
+func (b *Bookmark) Edit(title, notes string, link *string, tags []string, expireDate *string, defaultExpireDays *int, now time.Time) error {
 	title, notes = strings.TrimSpace(title), strings.TrimSpace(notes)
 	u := b.URL
 	if link != nil {
@@ -189,9 +192,15 @@ func (b *Bookmark) Edit(title, notes string, link *string, tags []string, expire
 			return fmt.Errorf("%w: %q", ErrInvalidDate, e)
 		}
 	}
-	if b.Title == title && b.Notes == notes && b.URL == u && slices.Equal(b.Tags, t) && b.ExpireDate == e {
+	days := b.DefaultExpireDays
+	if defaultExpireDays != nil {
+		if days = *defaultExpireDays; days < 0 {
+			return fmt.Errorf("%w: %d", ErrInvalidDays, days)
+		}
+	}
+	if b.Title == title && b.Notes == notes && b.URL == u && slices.Equal(b.Tags, t) && b.ExpireDate == e && b.DefaultExpireDays == days {
 		return nil
 	}
-	b.Title, b.Notes, b.URL, b.Tags, b.ExpireDate, b.UpdatedAt = title, notes, u, t, e, now
+	b.Title, b.Notes, b.URL, b.Tags, b.ExpireDate, b.DefaultExpireDays, b.UpdatedAt = title, notes, u, t, e, days, now
 	return nil
 }

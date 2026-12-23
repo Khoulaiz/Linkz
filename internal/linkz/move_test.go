@@ -106,11 +106,11 @@ func TestAddFolder(t *testing.T) {
 	t.Run("at top level", func(t *testing.T) {
 		f := newFile()
 
-		guid, err := f.AddFolder("", " New ", " notes\n", now)
+		guid, err := f.AddFolder("", " New ", " notes\n", 30, now)
 
 		require.NoError(t, err)
 		require.Len(t, f.Bookmarks, 3)
-		assert.Equal(t, Bookmark{GUID: guid, Title: "New", Notes: "notes", CreatedAt: now, UpdatedAt: now, Children: []Bookmark{}}, f.Bookmarks[2])
+		assert.Equal(t, Bookmark{GUID: guid, Title: "New", Notes: "notes", DefaultExpireDays: 30, CreatedAt: now, UpdatedAt: now, Children: []Bookmark{}}, f.Bookmarks[2])
 		_, err = xid.FromString(guid)
 		assert.NoError(t, err, "the GUID is an xid")
 	})
@@ -118,7 +118,7 @@ func TestAddFolder(t *testing.T) {
 	t.Run("in nested folder", func(t *testing.T) {
 		f := newFile()
 
-		guid, err := f.AddFolder("f2", "Sub", "", now)
+		guid, err := f.AddFolder("f2", "Sub", "", 0, now)
 
 		require.NoError(t, err)
 		assert.Equal(t, guid, f.Bookmarks[1].Children[0].Children[0].GUID)
@@ -135,7 +135,7 @@ func TestAddFolder(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFile()
 
-			_, err := f.AddFolder(tc.parent, "New", "", now)
+			_, err := f.AddFolder(tc.parent, "New", "", 0, now)
 
 			require.ErrorIs(t, err, tc.wantErr)
 			assert.Equal(t, newFile(), f, "nothing changes")

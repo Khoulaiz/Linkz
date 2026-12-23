@@ -218,7 +218,7 @@ func TestEdit(t *testing.T) {
 				b.Children = []Bookmark{}
 			}
 
-			err := b.Edit(tc.title, tc.notes, tc.link, tc.tags, nil, now)
+			err := b.Edit(tc.title, tc.notes, tc.link, tc.tags, nil, nil, now)
 
 			require.ErrorIs(t, err, tc.wantErr)
 			assert.Equal(t, tc.wantTitle, b.Title)
@@ -254,10 +254,39 @@ func TestEditExpireDate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			b := Bookmark{URL: "https://x.example", ExpireDate: "2027-01-31"}
 
-			err := b.Edit("", "", nil, nil, tc.date, now)
+			err := b.Edit("", "", nil, nil, tc.date, nil, now)
 
 			require.ErrorIs(t, err, tc.wantErr)
 			assert.Equal(t, tc.want, b.ExpireDate)
+			assert.Equal(t, tc.wantUpdated, b.UpdatedAt.Equal(now))
+		})
+	}
+}
+
+func TestEditDefaultExpireDays(t *testing.T) {
+	now := time.Date(2026, 12, 3, 10, 0, 0, 0, time.UTC)
+	ptr := func(n int) *int { return &n }
+	tests := []struct {
+		name        string
+		days        *int
+		want        int
+		wantUpdated bool
+		wantErr     error
+	}{
+		{name: "kept", want: 30},
+		{name: "unchanged", days: ptr(30), want: 30},
+		{name: "changed", days: ptr(7), want: 7, wantUpdated: true},
+		{name: "cleared", days: ptr(0), want: 0, wantUpdated: true},
+		{name: "negative", days: ptr(-1), want: 30, wantErr: ErrInvalidDays},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			b := Bookmark{Children: []Bookmark{}, DefaultExpireDays: 30}
+
+			err := b.Edit("", "", nil, nil, nil, tc.days, now)
+
+			require.ErrorIs(t, err, tc.wantErr)
+			assert.Equal(t, tc.want, b.DefaultExpireDays)
 			assert.Equal(t, tc.wantUpdated, b.UpdatedAt.Equal(now))
 		})
 	}

@@ -49,25 +49,26 @@ func (f *File) Move(guid, folder string, now time.Time) error {
 }
 
 // AddFolder appends a new, empty folder with title and notes, without
-// surrounding white space, to the folder with guid parent, or to the top
-// level if parent is "". It returns the new folder's GUID.
-func (f *File) AddFolder(parent, title, notes string, now time.Time) (string, error) {
-	return f.add(parent, Bookmark{Children: []Bookmark{}}, title, notes, nil, nil, nil, now)
+// surrounding white space, and defaultExpireDays (0 for none) to the folder
+// with guid parent, or to the top level if parent is "". It returns the new
+// folder's GUID. See Bookmark.Edit for the errors.
+func (f *File) AddFolder(parent, title, notes string, defaultExpireDays int, now time.Time) (string, error) {
+	return f.add(parent, Bookmark{Children: []Bookmark{}}, title, notes, nil, nil, nil, &defaultExpireDays, now)
 }
 
 // AddLink appends a new bookmark with title, url, notes, tags and
 // expireDate ("" for none), like AddFolder. See Bookmark.Edit for the errors.
 func (f *File) AddLink(parent, title, url, notes string, tags []string, expireDate string, now time.Time) (string, error) {
-	return f.add(parent, Bookmark{}, title, notes, &url, tags, &expireDate, now)
+	return f.add(parent, Bookmark{}, title, notes, &url, tags, &expireDate, nil, now)
 }
 
 // add appends b, filled in by Bookmark.Edit, to the folder parent.
-func (f *File) add(parent string, b Bookmark, title, notes string, url *string, tags []string, expireDate *string, now time.Time) (string, error) {
+func (f *File) add(parent string, b Bookmark, title, notes string, url *string, tags []string, expireDate *string, defaultExpireDays *int, now time.Time) (string, error) {
 	target, err := f.folder(parent)
 	if err != nil {
 		return "", err
 	}
-	if err := b.Edit(title, notes, url, tags, expireDate, now); err != nil {
+	if err := b.Edit(title, notes, url, tags, expireDate, defaultExpireDays, now); err != nil {
 		return "", err
 	}
 	b.GUID, b.CreatedAt, b.UpdatedAt = xid.New().String(), now, now

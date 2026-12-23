@@ -12,12 +12,14 @@
 		addFolder,
 		addLink,
 		countBookmarks,
+		defaultExpireDate,
 		deleteBookmark,
 		editBookmark,
 		findBookmark,
 		findFolder,
 		folderPaths,
 		isFolder,
+		maxExpireDays,
 		moveBookmark,
 		parentGuid,
 		type LinkzFile
@@ -47,6 +49,8 @@
 	let notes = $state('');
 	let tags = $state<string[]>([]);
 	let expireDate = $state('');
+	/** defaultDays is a folder's defaultExpireDays, null for none (an empty number field). */
+	let defaultDays = $state<number | null>(null);
 	/** location is the GUID of the folder the bookmark goes into, "" for the top level. */
 	let location = $state('');
 	/** from is the folder the bookmark is in now; undefined while creating. */
@@ -67,7 +71,10 @@
 		url = bookmark?.url ?? editing.draft?.url ?? '';
 		notes = bookmark?.notes ?? editing.draft?.notes ?? '';
 		tags = [...(bookmark?.tags ?? editing.draft?.tags ?? [])];
-		expireDate = bookmark?.expireDate ?? '';
+		const parent = editing.parent;
+		expireDate =
+			parent === undefined ? (bookmark?.expireDate ?? '') : untrack(() => defaultDate(parent));
+		defaultDays = bookmark?.defaultExpireDays ?? null;
 		const guid = bookmark?.guid;
 		from = guid && untrack(() => parentGuid(linkzData.file?.bookmarks ?? [], guid));
 		location = editing.parent ?? from ?? '';
@@ -75,6 +82,15 @@
 		busy = false;
 		confirming = false;
 	});
+
+	/** defaultDate is when a new bookmark in the folder with guid expires by default. */
+	const defaultDate = (guid: string) => defaultExpireDate(linkzData.file?.bookmarks ?? [], guid);
+
+	function setLocation(guid: string) {
+		// A new bookmark takes the default of its folder, unless the user set another expiration.
+		if (creating && expireDate === defaultDate(location)) expireDate = defaultDate(guid);
+		location = guid;
+	}
 
 	/** run sends a change to the server and closes the dialog once it is saved. */
 	async function run(change: () => Promise<LinkzFile>) {
@@ -95,16 +111,19 @@
 	function save(e: SubmitEvent) {
 		e.preventDefault();
 		const parent = editing.parent;
+		const defaultExpireDays = defaultDays ?? 0;
 		if (parent !== undefined) {
 			void run(() =>
 				folder
-					? addFolder(parent, { title, notes })
+					? addFolder(parent, { title, notes, defaultExpireDays })
 					: addLink(location, { title, url, notes, tags, expireDate })
 			);
 		} else if (bookmark?.guid) {
 			const guid = bookmark.guid;
 			// Folders keep their tags and expireDate: the dialog does not show them.
-			const fields = folder ? { title, notes } : { title, notes, tags, expireDate };
+			const fields = folder
+				? { title, notes, defaultExpireDays }
+				: { title, notes, tags, expireDate };
 			const to = location;
 			void run(async () => {
 				const file = await editBookmark(guid, showUrl ? { ...fields, url } : fields);
@@ -229,7 +248,7 @@
 								<!-- A menu, not a native select: its list opens right under the
 								     field, at the field's width. -->
 								<Menu
-									onSelect={(e) => (location = e.value)}
+									onSelect={(e) => setLocation(e.value)}
 									positioning={{ placement: 'bottom-start', sameWidth: true }}
 								>
 									<Menu.Trigger
@@ -266,6 +285,19 @@
 								</Menu>
 							</label>
 							<ExpireField bind:date={expireDate} />
+						{:else}
+							<label class="label">
+								<span class="label-text">New bookmarks in this folder expire in days</span>
+								<input
+									class="input"
+									type="number"
+									min="1"
+									max={maxExpireDays}
+									step="1"
+									placeholder="Never"
+									bind:value={defaultDays}
+								/>
+							</label>
 						{/if}
 						<label class="label">
 							<span class="label-text">Notes</span>

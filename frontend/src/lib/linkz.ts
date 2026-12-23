@@ -9,6 +9,8 @@ export interface Bookmark {
 	tags?: string[];
 	/** expireDate is the day until which the bookmark is kept, like "2027-01-31". */
 	expireDate?: string;
+	/** defaultExpireDays is, for a folder, after how many days a new bookmark in it expires. */
+	defaultExpireDays?: number;
 	created_at?: string;
 	updated_at?: string;
 	children?: Bookmark[];
@@ -98,6 +100,11 @@ export function expiredBookmarks(bookmarks: Bookmark[], now = new Date()): Bookm
 		if (isFolder(b)) return expiredBookmarks(b.children!, now);
 		return b.expireDate && daysUntil(b.expireDate, now) < 0 ? [b] : [];
 	});
+}
+
+/** defaultExpireDate returns when a new bookmark in the folder with guid expires, "" for never. */
+export function defaultExpireDate(bookmarks: Bookmark[], guid: string, now = new Date()): string {
+	return dayIn(findBookmark(bookmarks, guid)?.defaultExpireDays ?? 0, now);
 }
 
 /** isPinned reports whether b has the tag "pin", which is what pins a bookmark. */
@@ -258,13 +265,20 @@ export function pinBookmark(
 }
 
 /**
- * editBookmark sets the title, notes and, if given, the URL, the tags and
- * the expireDate ("" for none) of the bookmark with guid and returns the
- * changed file.
+ * editBookmark sets the title, notes and, if given, the URL, the tags, the
+ * expireDate ("" for none) and the defaultExpireDays (0 for none) of the
+ * bookmark with guid and returns the changed file.
  */
 export function editBookmark(
 	guid: string,
-	fields: { title: string; notes: string; url?: string; tags?: string[]; expireDate?: string },
+	fields: {
+		title: string;
+		notes: string;
+		url?: string;
+		tags?: string[];
+		expireDate?: string;
+		defaultExpireDays?: number;
+	},
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
 	return post<LinkzFile>(bookmarkPath(guid, 'edit'), fields, fetchFn);
@@ -276,7 +290,7 @@ export function editBookmark(
  */
 export function addFolder(
 	parent: string,
-	fields: { title: string; notes: string },
+	fields: { title: string; notes: string; defaultExpireDays?: number },
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
 	return post<LinkzFile>('/folders', { parent, ...fields }, fetchFn);
