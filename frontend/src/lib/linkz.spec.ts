@@ -310,7 +310,7 @@ describe('folderTree', () => {
 					{ title: 'Empty', children: [] }
 				]
 			},
-			{ children: [{ url: 'd' }] }
+			{ defaultExpireDays: 30, children: [{ url: 'd' }] }
 		];
 
 		expect(folderTree(bookmarks)).toEqual([
@@ -324,7 +324,7 @@ describe('folderTree', () => {
 					{ id: 'g1/2', title: 'Empty', count: 0 }
 				]
 			},
-			{ id: 'root/2', title: 'Untitled folder', count: 1 }
+			{ id: 'root/2', title: 'Untitled folder', count: 1, defaultExpireDays: 30 }
 		]);
 	});
 

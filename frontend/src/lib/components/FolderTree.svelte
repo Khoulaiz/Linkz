@@ -8,7 +8,8 @@
 	import plusIcon from '@iconify-icons/lucide/plus';
 	import pinIcon from '@iconify-icons/lucide/pin';
 	import { drag, editing, linkzData, moveTo } from '#lib/data.svelte.ts';
-	import { findFolder, type FolderNode } from '#lib/linkz.ts';
+	import { findFolder, folderExpires, type FolderNode } from '#lib/linkz.ts';
+	import Hourglass from './Hourglass.svelte';
 
 	let {
 		folders,
@@ -189,6 +190,10 @@
 		<span class="flex items-center gap-2">
 			<!-- flex-1 pushes the edit button and the count to the right end. -->
 			<span class="min-w-0 flex-1 truncate font-semibold">{node.title}</span>
+			{#if node.defaultExpireDays}
+				<!-- -me-1.5: as close to the edit button as that is to the next one. -->
+				<Hourglass text={folderExpires(node.defaultExpireDays)} class="-me-1.5" />
+			{/if}
 			{#if linkzData.write}
 				<span class="flex shrink-0 gap-0.5">
 					<button

@@ -107,6 +107,11 @@ export function defaultExpireDate(bookmarks: Bookmark[], guid: string, now = new
 	return dayIn(findBookmark(bookmarks, guid)?.defaultExpireDays ?? 0, now);
 }
 
+/** folderExpires describes the default expiration of a folder. */
+export function folderExpires(days: number): string {
+	return `New bookmarks in this folder expire in ${days} ${days === 1 ? 'day' : 'days'}`;
+}
+
 /** isPinned reports whether b has the tag "pin", which is what pins a bookmark. */
 export function isPinned(b: Bookmark): boolean {
 	return !!b.tags?.includes('pin');
@@ -324,6 +329,7 @@ export interface FolderNode {
 	id: string;
 	title: string;
 	notes?: string;
+	defaultExpireDays?: number;
 	/** count is the number of links in the folder, at every depth. */
 	count: number;
 	children?: FolderNode[];
@@ -341,6 +347,7 @@ export function folderTree(bookmarks: Bookmark[], parentKey = 'root'): FolderNod
 			count: countBookmarks(b.children!).links
 		};
 		if (b.notes) node.notes = b.notes;
+		if (b.defaultExpireDays) node.defaultExpireDays = b.defaultExpireDays;
 		if (children.length) node.children = children;
 		return [node];
 	});

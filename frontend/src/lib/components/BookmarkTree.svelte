@@ -1,8 +1,16 @@
 <script lang="ts">
-	import { bookmarkKey, countBookmarks, isFolder, sortLinks, type Bookmark } from '#lib/linkz.ts';
+	import {
+		bookmarkKey,
+		countBookmarks,
+		folderExpires,
+		isFolder,
+		sortLinks,
+		type Bookmark
+	} from '#lib/linkz.ts';
 	import { linkzData, sorting } from '#lib/data.svelte.ts';
 	import LinkCard from './LinkCard.svelte';
 	import Highlight from './Highlight.svelte';
+	import Hourglass from './Hourglass.svelte';
 	import BookmarkTree from './BookmarkTree.svelte';
 
 	let {
@@ -54,6 +62,9 @@
 				<span class="badge preset-tonal-surface text-xs">
 					{countBookmarks(bookmark.children!).links}
 				</span>
+				{#if bookmark.defaultExpireDays}
+					<Hourglass text={folderExpires(bookmark.defaultExpireDays)} />
+				{/if}
 			</div>
 			{#if bookmark.notes}
 				<p class="text-sm whitespace-pre-line text-surface-700 dark:text-surface-200">

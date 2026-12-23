@@ -1,6 +1,5 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
-	import hourglassIcon from '@iconify-icons/lucide/hourglass';
 	import pencilIcon from '@iconify-icons/lucide/pencil';
 	import pinIcon from '@iconify-icons/lucide/pin';
 	import { drag, editing as editDialog, linkzData, search } from '#lib/data.svelte.ts';
@@ -16,6 +15,7 @@
 	} from '#lib/linkz.ts';
 	import Favicon from './Favicon.svelte';
 	import Highlight from './Highlight.svelte';
+	import Hourglass from './Hourglass.svelte';
 	import TagAdder from './TagAdder.svelte';
 
 	let { bookmark }: { bookmark: Bookmark } = $props();
@@ -97,15 +97,8 @@
 			</span>
 			{#if bookmark.expireDate}
 				{@const expires = `${daysUntil(bookmark.expireDate) < 0 ? 'Expired' : 'Expires'} on ${localDay(bookmark.expireDate)}`}
-				<!-- As wide as the pin and edit buttons, to be in line with them.
-				     relative z-10: above the link's cover, so its own title shows. -->
-				<span
-					class="relative z-10 -my-1 ms-auto flex w-6 shrink-0 justify-center text-warning-700-300"
-					title={expires}
-				>
-					<Icon icon={hourglassIcon} class="size-4.5" aria-hidden="true" />
-					<span class="sr-only">{expires}</span>
-				</span>
+				<!-- relative z-10: above the link's cover, so its own title shows. -->
+				<Hourglass text={expires} class="relative z-10 -my-1 ms-auto" />
 			{/if}
 		</span>
 	</a>

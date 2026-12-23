@@ -1,8 +1,9 @@
 <script lang="ts">
 	import { resolve } from '$app/paths';
 	import { linkzData, search } from '#lib/data.svelte.ts';
-	import { countBookmarks, findFolder, matches } from '#lib/linkz.ts';
+	import { countBookmarks, findFolder, folderExpires, matches } from '#lib/linkz.ts';
 	import FilteredBookmarks from '#lib/components/FilteredBookmarks.svelte';
+	import Hourglass from '#lib/components/Hourglass.svelte';
 	import LinkCard from '#lib/components/LinkCard.svelte';
 	import type { PageProps } from './$types';
 
@@ -34,6 +35,9 @@
 			<span class="badge preset-tonal-surface text-xs">
 				{countBookmarks(folder.children!).links}
 			</span>
+			{#if folder.defaultExpireDays}
+				<Hourglass text={folderExpires(folder.defaultExpireDays)} />
+			{/if}
 		</div>
 		{#if folder.notes}
 			<p class="text-sm whitespace-pre-line text-surface-700 dark:text-surface-200">
