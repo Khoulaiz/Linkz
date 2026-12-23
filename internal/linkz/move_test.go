@@ -147,14 +147,14 @@ func TestAddLink(t *testing.T) {
 	now := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
 	f := &File{Bookmarks: []Bookmark{{GUID: "f1", Children: []Bookmark{}}}}
 
-	guid, err := f.AddLink("f1", " T ", " https://x.example ", "n", []string{"a b", "", "c"}, now)
+	guid, err := f.AddLink("f1", " T ", " https://x.example ", "n", []string{"a b", "", "c"}, "2027-01-31", now)
 
 	require.NoError(t, err)
-	assert.Equal(t, []Bookmark{{GUID: guid, Title: "T", URL: "https://x.example", Notes: "n", Tags: []string{"a_b", "c"}, CreatedAt: now, UpdatedAt: now}}, f.Bookmarks[0].Children)
+	assert.Equal(t, []Bookmark{{GUID: guid, Title: "T", URL: "https://x.example", Notes: "n", Tags: []string{"a_b", "c"}, ExpireDate: "2027-01-31", CreatedAt: now, UpdatedAt: now}}, f.Bookmarks[0].Children)
 
-	_, err = f.AddLink("f1", "T", "x.example", "", nil, now)
+	_, err = f.AddLink("f1", "T", "x.example", "", nil, "", now)
 	require.ErrorIs(t, err, ErrInvalidURL)
-	_, err = f.AddLink("f1", "T", "", "", nil, now)
+	_, err = f.AddLink("f1", "T", "", "", nil, "", now)
 	require.ErrorIs(t, err, ErrInvalidURL)
 	assert.Len(t, f.Bookmarks[0].Children, 1, "a rejected link is not added")
 }

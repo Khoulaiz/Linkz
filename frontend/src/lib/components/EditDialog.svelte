@@ -22,6 +22,7 @@
 		parentGuid,
 		type LinkzFile
 	} from '#lib/linkz.ts';
+	import ExpireField from './ExpireField.svelte';
 	import TagAdder from './TagAdder.svelte';
 
 	// The one dialog for editing a folder (title, notes) or a bookmark (also
@@ -45,6 +46,7 @@
 	let url = $state('');
 	let notes = $state('');
 	let tags = $state<string[]>([]);
+	let expireDate = $state('');
 	/** location is the GUID of the folder the bookmark goes into, "" for the top level. */
 	let location = $state('');
 	/** from is the folder the bookmark is in now; undefined while creating. */
@@ -65,6 +67,7 @@
 		url = bookmark?.url ?? editing.draft?.url ?? '';
 		notes = bookmark?.notes ?? editing.draft?.notes ?? '';
 		tags = [...(bookmark?.tags ?? editing.draft?.tags ?? [])];
+		expireDate = bookmark?.expireDate ?? '';
 		const guid = bookmark?.guid;
 		from = guid && untrack(() => parentGuid(linkzData.file?.bookmarks ?? [], guid));
 		location = editing.parent ?? from ?? '';
@@ -96,12 +99,12 @@
 			void run(() =>
 				folder
 					? addFolder(parent, { title, notes })
-					: addLink(location, { title, url, notes, tags })
+					: addLink(location, { title, url, notes, tags, expireDate })
 			);
 		} else if (bookmark?.guid) {
 			const guid = bookmark.guid;
-			// Folders keep their tags: the dialog does not show them.
-			const fields = folder ? { title, notes } : { title, notes, tags };
+			// Folders keep their tags and expireDate: the dialog does not show them.
+			const fields = folder ? { title, notes } : { title, notes, tags, expireDate };
 			const to = location;
 			void run(async () => {
 				const file = await editBookmark(guid, showUrl ? { ...fields, url } : fields);
@@ -262,6 +265,7 @@
 									</Portal>
 								</Menu>
 							</label>
+							<ExpireField bind:date={expireDate} />
 						{/if}
 						<label class="label">
 							<span class="label-text">Notes</span>

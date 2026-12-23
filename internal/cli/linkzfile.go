@@ -377,12 +377,12 @@ func (s *store) AddFolder(parent, title, notes string) ([]byte, error) {
 	return s.JSON(), nil
 }
 
-// AddLink adds a bookmark with title, url, notes and tags to the folder with guid
-// parent, or to the top level if parent is "", rewrites the linkz file and
+// AddLink adds a bookmark with title, url, notes, tags and expireDate ("" for
+// none) to the folder with guid parent, or to the top level if parent is "", rewrites the linkz file and
 // returns it as JSON.
-func (s *store) AddLink(parent, title, url, notes string, tags []string) ([]byte, error) {
+func (s *store) AddLink(parent, title, url, notes string, tags []string, expireDate string) ([]byte, error) {
 	err := s.change(func(f *linkz.File) error {
-		_, err := f.AddLink(parent, title, url, notes, tags, s.now().UTC().Truncate(time.Millisecond))
+		_, err := f.AddLink(parent, title, url, notes, tags, expireDate, s.now().UTC().Truncate(time.Millisecond))
 		return err
 	})
 	if err != nil {
@@ -400,16 +400,16 @@ func (s *store) Delete(guid string) ([]byte, error) {
 	return s.JSON(), nil
 }
 
-// Edit sets the title, notes and, unless nil, the URL and the tags of the
-// bookmark with guid, rewrites the linkz file and returns it as JSON. See
+// Edit sets the title, notes and, unless nil, the URL, the tags and the
+// expireDate of the bookmark with guid, rewrites the linkz file and returns it as JSON. See
 // change for when nothing changes.
-func (s *store) Edit(guid, title, notes string, url *string, tags []string) ([]byte, error) {
+func (s *store) Edit(guid, title, notes string, url *string, tags []string, expireDate *string) ([]byte, error) {
 	err := s.change(func(f *linkz.File) error {
 		b := f.Find(guid)
 		if b == nil {
 			return fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, guid)
 		}
-		return b.Edit(title, notes, url, tags, s.now().UTC().Truncate(time.Millisecond))
+		return b.Edit(title, notes, url, tags, expireDate, s.now().UTC().Truncate(time.Millisecond))
 	})
 	if err != nil {
 		return nil, err

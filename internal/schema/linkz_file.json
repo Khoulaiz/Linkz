@@ -17,6 +17,11 @@
           "items": {"type": "string"},
           "description": "Free-form labels for filtering and searching bookmarks. The tag \"pin\" pins the bookmark."
         },
+        "expireDate": {
+          "type": "string",
+          "format": "date",
+          "description": "Day until which the user wants to keep the bookmark, in the form YYYY-MM-DD, e.g. 2027-01-31. Missing means the bookmark does not expire."
+        },
         "created_at": {
           "type": "string",
           "format": "date-time",

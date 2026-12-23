@@ -41,14 +41,17 @@ type File struct {
 // Bookmark is a single bookmark, or a folder of bookmarks when Children is
 // not nil; an empty folder has an empty, non-nil Children.
 type Bookmark struct {
-	GUID      string     `json:"guid,omitempty"`
-	Title     string     `json:"title,omitempty"`
-	URL       string     `json:"url,omitempty"`
-	Notes     string     `json:"notes,omitempty"`
-	Tags      []string   `json:"tags,omitempty"`
-	CreatedAt time.Time  `json:"created_at,omitzero"`
-	UpdatedAt time.Time  `json:"updated_at,omitzero"`
-	Children  []Bookmark `json:"children,omitzero"` // omitzero keeps an empty folder's []
+	GUID  string   `json:"guid,omitempty"`
+	Title string   `json:"title,omitempty"`
+	URL   string   `json:"url,omitempty"`
+	Notes string   `json:"notes,omitempty"`
+	Tags  []string `json:"tags,omitempty"`
+	// ExpireDate is the day until which the user wants to keep the bookmark,
+	// like "2027-01-31"; empty means it does not expire.
+	ExpireDate string     `json:"expireDate,omitempty"`
+	CreatedAt  time.Time  `json:"created_at,omitzero"`
+	UpdatedAt  time.Time  `json:"updated_at,omitzero"`
+	Children   []Bookmark `json:"children,omitzero"` // omitzero keeps an empty folder's []
 	// OldPinned is how files up to v0.2.0 mark a pinned bookmark; Repair
 	// turns it into PinTag, so it is never written.
 	OldPinned bool `json:"pinned,omitzero"`

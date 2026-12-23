@@ -12,7 +12,10 @@ import {
 	addTag,
 	bookmarkKey,
 	countBookmarks,
+	dayIn,
+	daysUntil,
 	editBookmark,
+	expiredBookmarks,
 	filterBookmarks,
 	findFolder,
 	folderTree,
@@ -116,6 +119,42 @@ describe('findByUrl', () => {
 		expect(findByUrl(bookmarks, 'https://A.example')?.guid).toBe('a');
 		expect(findByUrl(bookmarks, ' https://c.example/page ')).toBe(c);
 		expect(findByUrl(bookmarks, 'https://c.example/other')).toBeUndefined();
+	});
+});
+
+describe('dayIn and daysUntil', () => {
+	// Late in the evening and over a change of the clocks, local days count.
+	const now = new Date(2027, 1, 27, 23, 30);
+
+	it.each([
+		[1, '2027-02-28'],
+		[2, '2027-03-01'],
+		[60, '2027-04-28'],
+		[307, '2027-12-31']
+	])('%i days', (days, day) => {
+		expect(dayIn(days, now)).toBe(day);
+		expect(daysUntil(day, now)).toBe(days);
+	});
+
+	it('counts past days as negative', () => {
+		expect(daysUntil('2027-02-27', now)).toBe(0);
+		expect(daysUntil('2027-02-26', now)).toBe(-1);
+	});
+
+	it.each([0, -1, 1.5, NaN, 1e9])('has no day for %d', (days) => {
+		expect(dayIn(days, now)).toBe('');
+	});
+});
+
+describe('expiredBookmarks', () => {
+	it('finds links with a past date at every depth', () => {
+		const now = new Date(2027, 0, 31, 12);
+		const past = { guid: 'p', url: 'https://p.example', expireDate: '2027-01-30' };
+		const today = { guid: 't', url: 'https://t.example', expireDate: '2027-01-31' };
+		const never = { guid: 'n', url: 'https://n.example' };
+		const folder = { guid: 'f', expireDate: '2027-01-01', children: [never, past] };
+
+		expect(expiredBookmarks([today, folder, never], now)).toEqual([past]);
 	});
 });
 

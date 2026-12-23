@@ -1166,7 +1166,7 @@ func TestStoreAddTagMergesFileChangedOnDisk(t *testing.T) {
 func TestStoreMergesOverwrittenFile(t *testing.T) {
 	s, path := newTestStore(t, t.TempDir())
 	logger := slog.New(slog.DiscardHandler)
-	_, err := s.AddLink("", "mine", "https://mine.example", "", nil)
+	_, err := s.AddLink("", "mine", "https://mine.example", "", nil, "")
 	require.NoError(t, err)
 	_, err = s.Delete(testGUID)
 	require.NoError(t, err)
@@ -1273,7 +1273,7 @@ func TestStoreEdit(t *testing.T) {
 	s, err := newStore(loaded, "")
 	require.NoError(t, err)
 
-	data, err := s.Edit(testGUID, "New title", "line 1\nline 2", nil, nil)
+	data, err := s.Edit(testGUID, "New title", "line 1\nline 2", nil, nil, nil)
 
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"title":"New title"`)
@@ -1285,11 +1285,11 @@ func TestStoreEdit(t *testing.T) {
 	assert.False(t, b.UpdatedAt.IsZero())
 	assert.True(t, b.IsFolder(), "the empty folder stays a folder")
 
-	_, err = s.Edit("nope", "x", "", nil, nil)
+	_, err = s.Edit("nope", "x", "", nil, nil, nil)
 	require.ErrorIs(t, err, linkz.ErrBookmarkNotFound)
 
 	link := "not a url"
-	_, err = s.Edit(testGUID, "x", "", &link, nil)
+	_, err = s.Edit(testGUID, "x", "", &link, nil, nil)
 	require.ErrorIs(t, err, linkz.ErrInvalidURL)
 	assert.Contains(t, string(s.JSON()), `"title":"New title"`, "a failed edit changes nothing")
 }

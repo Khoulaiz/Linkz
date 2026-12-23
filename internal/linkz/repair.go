@@ -97,6 +97,8 @@ var (
 	// ErrInvalidURL is returned for a URL that is not absolute, or missing
 	// on a bookmark that is not a folder.
 	ErrInvalidURL = errors.New("invalid URL")
+	// ErrInvalidDate is returned for a date that is not like "2027-01-31".
+	ErrInvalidDate = errors.New("invalid date")
 )
 
 // Find returns the bookmark with guid at any depth, or nil.
@@ -159,11 +161,12 @@ func (b *Bookmark) SetPinned(pinned bool, now time.Time) {
 
 // Edit sets b's title, notes and, unless link is nil, its URL, all without
 // surrounding white space, and unless tags is nil, its tags, fixed like
-// Repair does and without empty ones. It sets UpdatedAt to now if that
-// changes b. A URL must be absolute, like "https://example.com"; only a
-// folder may have none. Edit returns ErrInvalidURL and leaves b alone
+// Repair does and without empty ones, and unless expireDate is nil, its
+// ExpireDate, which "" clears. It sets UpdatedAt to now if that changes b. A
+// URL must be absolute, like "https://example.com"; only a folder may have
+// none. Edit returns ErrInvalidURL or ErrInvalidDate and leaves b alone
 // otherwise.
-func (b *Bookmark) Edit(title, notes string, link *string, tags []string, now time.Time) error {
+func (b *Bookmark) Edit(title, notes string, link *string, tags []string, expireDate *string, now time.Time) error {
 	title, notes = strings.TrimSpace(title), strings.TrimSpace(notes)
 	u := b.URL
 	if link != nil {
@@ -179,9 +182,16 @@ func (b *Bookmark) Edit(title, notes string, link *string, tags []string, now ti
 	if tags != nil {
 		t, _ = fixTags(tags)
 	}
-	if b.Title == title && b.Notes == notes && b.URL == u && slices.Equal(b.Tags, t) {
+	e := b.ExpireDate
+	if expireDate != nil {
+		e = *expireDate
+		if _, err := time.Parse(time.DateOnly, e); e != "" && err != nil {
+			return fmt.Errorf("%w: %q", ErrInvalidDate, e)
+		}
+	}
+	if b.Title == title && b.Notes == notes && b.URL == u && slices.Equal(b.Tags, t) && b.ExpireDate == e {
 		return nil
 	}
-	b.Title, b.Notes, b.URL, b.Tags, b.UpdatedAt = title, notes, u, t, now
+	b.Title, b.Notes, b.URL, b.Tags, b.ExpireDate, b.UpdatedAt = title, notes, u, t, e, now
 	return nil
 }

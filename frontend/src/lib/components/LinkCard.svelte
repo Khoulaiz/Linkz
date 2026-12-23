@@ -1,9 +1,19 @@
 <script lang="ts">
 	import Icon from '@iconify/svelte';
+	import hourglassIcon from '@iconify-icons/lucide/hourglass';
 	import pencilIcon from '@iconify-icons/lucide/pencil';
 	import pinIcon from '@iconify-icons/lucide/pin';
 	import { drag, editing as editDialog, linkzData, search } from '#lib/data.svelte.ts';
-	import { hostname, isPinned, pinBookmark, saveTag, siteOf, type Bookmark } from '#lib/linkz.ts';
+	import {
+		daysUntil,
+		hostname,
+		isPinned,
+		localDay,
+		pinBookmark,
+		saveTag,
+		siteOf,
+		type Bookmark
+	} from '#lib/linkz.ts';
 	import Favicon from './Favicon.svelte';
 	import Highlight from './Highlight.svelte';
 	import TagAdder from './TagAdder.svelte';
@@ -81,15 +91,29 @@
 		<span class="leading-snug font-semibold break-words {linkzData.write || pinned ? 'pe-6' : ''}">
 			<Highlight text={bookmark.title || host} />
 		</span>
-		<span class="text-xs break-all {search.terms.length ? '' : 'truncate'}">
-			<Highlight text={shownUrl} />
+		<span class="flex items-center gap-1 text-xs">
+			<span class="min-w-0 break-all {search.terms.length ? '' : 'truncate'}">
+				<Highlight text={shownUrl} />
+			</span>
+			{#if bookmark.expireDate}
+				{@const expires = `${daysUntil(bookmark.expireDate) < 0 ? 'Expired' : 'Expires'} on ${localDay(bookmark.expireDate)}`}
+				<!-- As wide as the pin and edit buttons, to be in line with them.
+				     relative z-10: above the link's cover, so its own title shows. -->
+				<span
+					class="relative z-10 -my-1 ms-auto flex w-6 shrink-0 justify-center text-warning-700-300"
+					title={expires}
+				>
+					<Icon icon={hourglassIcon} class="size-4.5" aria-hidden="true" />
+					<span class="sr-only">{expires}</span>
+				</span>
+			{/if}
 		</span>
 	</a>
 	{#if bookmark.guid && linkzData.write}
 		<!-- z-10: above the link that covers the whole card. -->
 		<button
 			type="button"
-			class="absolute top-3 right-3 z-10 btn-icon size-6 rounded-base hover:preset-tonal {pinned
+			class="absolute top-3 right-4 z-10 btn-icon size-6 rounded-base hover:preset-tonal {pinned
 				? 'text-primary-600-400'
 				: 'text-surface-600-400'}"
 			title={pinned ? 'Unpin' : 'Pin'}
@@ -104,7 +128,10 @@
 			/>
 		</button>
 	{:else if pinned}
-		<span class="absolute top-4 right-4 text-primary-600-400" title="Pinned">
+		<span
+			class="absolute top-3 right-4 flex size-6 items-center justify-center text-primary-600-400"
+			title="Pinned"
+		>
 			<Icon icon={pinIcon} class="size-4.5 [&_path]:fill-current" aria-label="Pinned" />
 		</span>
 	{/if}

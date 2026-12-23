@@ -7,6 +7,8 @@ export interface Bookmark {
 	url?: string;
 	notes?: string;
 	tags?: string[];
+	/** expireDate is the day until which the bookmark is kept, like "2027-01-31". */
+	expireDate?: string;
 	created_at?: string;
 	updated_at?: string;
 	children?: Bookmark[];
@@ -59,6 +61,43 @@ export function droppedLink(
 	if (!/^https?:\/\//i.test(url) || !URL.canParse(url)) return undefined;
 	const title = mozUrl === url ? mozTitle?.trim() : undefined;
 	return title ? { url, title } : { url };
+}
+
+/** maxExpireDays limits how far ahead a bookmark can expire. */
+export const maxExpireDays = 36500;
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+/** today is the user's current day as UTC midnight, so days are always 24 hours apart. */
+function today(now: Date): number {
+	return Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+}
+
+/** dayIn returns the day that is days after today, like "2027-01-31", or "" unless days is from 1 to maxExpireDays. */
+export function dayIn(days: number, now = new Date()): string {
+	if (!Number.isInteger(days) || days < 1 || days > maxExpireDays) return '';
+	return new Date(today(now) + days * dayMs).toISOString().slice(0, 10);
+}
+
+/** daysUntil returns the number of days from today to day; it is negative for a past day. */
+export function daysUntil(day: string, now = new Date()): number {
+	return (Date.parse(day) - today(now)) / dayMs;
+}
+
+/** localDay returns day, like "2027-01-31", as the browser writes dates. */
+export function localDay(day: string): string {
+	return new Date(`${day}T00:00`).toLocaleDateString();
+}
+
+/**
+ * expiredBookmarks returns the bookmarks at every depth whose expireDate is
+ * before today. Folders do not expire, as they would take their contents along.
+ */
+export function expiredBookmarks(bookmarks: Bookmark[], now = new Date()): Bookmark[] {
+	return bookmarks.flatMap((b) => {
+		if (isFolder(b)) return expiredBookmarks(b.children!, now);
+		return b.expireDate && daysUntil(b.expireDate, now) < 0 ? [b] : [];
+	});
 }
 
 /** isPinned reports whether b has the tag "pin", which is what pins a bookmark. */
@@ -219,12 +258,13 @@ export function pinBookmark(
 }
 
 /**
- * editBookmark sets the title, notes and, if given, the URL and the tags of
- * the bookmark with guid and returns the changed file.
+ * editBookmark sets the title, notes and, if given, the URL, the tags and
+ * the expireDate ("" for none) of the bookmark with guid and returns the
+ * changed file.
  */
 export function editBookmark(
 	guid: string,
-	fields: { title: string; notes: string; url?: string; tags?: string[] },
+	fields: { title: string; notes: string; url?: string; tags?: string[]; expireDate?: string },
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
 	return post<LinkzFile>(bookmarkPath(guid, 'edit'), fields, fetchFn);
@@ -245,7 +285,7 @@ export function addFolder(
 /** addLink adds a bookmark to the folder with guid parent, like addFolder. */
 export function addLink(
 	parent: string,
-	fields: { title: string; url: string; notes: string; tags?: string[] },
+	fields: { title: string; url: string; notes: string; tags?: string[]; expireDate?: string },
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
 	return post<LinkzFile>('/bookmarks', { parent, ...fields }, fetchFn);

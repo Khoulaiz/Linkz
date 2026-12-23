@@ -9,6 +9,7 @@
 	import FolderTree from '#lib/components/FolderTree.svelte';
 	import TagList from '#lib/components/TagList.svelte';
 	import PinnedSection from '#lib/components/PinnedSection.svelte';
+	import ExpiredPrompt from '#lib/components/ExpiredPrompt.svelte';
 	import EditDialog from '#lib/components/EditDialog.svelte';
 	import SearchField from '#lib/components/SearchField.svelte';
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
@@ -155,6 +156,7 @@
 </div>
 
 <EditDialog />
+<ExpiredPrompt />
 
 <Toast.Group {toaster}>
 	{#snippet children(toast)}
