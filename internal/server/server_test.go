@@ -175,13 +175,13 @@ func TestHandler(t *testing.T) {
 		{name: "ui files not at root", method: http.MethodGet, path: "/robots.txt", wantStatus: http.StatusNotFound},
 		{name: "unknown path", method: http.MethodGet, path: "/nope", wantStatus: http.StatusNotFound},
 		{name: "root", method: http.MethodGet, path: "/", wantStatus: http.StatusNotFound},
-		{name: "access without auth allows writing", method: http.MethodGet, path: "/access", wantStatus: http.StatusOK, wantContentType: "application/json", wantBody: "{\"write\":true}\n"},
+		{name: "access without auth allows writing", method: http.MethodGet, path: "/access", wantStatus: http.StatusOK, wantContentType: "application/json", wantBody: "{\"write\":true,\"version\":\"1.2.3\"}\n"},
 		{name: "login redirects to next", method: http.MethodGet, path: "/login?next=/ui/f1", wantStatus: http.StatusSeeOther, wantLocation: "/ui/f1"},
 		{name: "login redirects to ui by default", method: http.MethodGet, path: "/login", wantStatus: http.StatusSeeOther, wantLocation: "/ui/"},
 		{name: "login never redirects away", method: http.MethodGet, path: "/login?next=https://evil.example/ui/", wantStatus: http.StatusSeeOther, wantLocation: "/ui/"},
 	}
 
-	h := NewHandler(&fakeBookmarks{}, testUI, discardLogger())
+	h := NewHandler(&fakeBookmarks{}, testUI, "1.2.3", discardLogger())
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			req := httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil)
@@ -235,7 +235,7 @@ func waitDone(t *testing.T, done <-chan error) error {
 }
 
 func TestServeAnswersAndShutsDown(t *testing.T) {
-	url, cancel, done := startServe(t, NewHandler(&fakeBookmarks{}, testUI, discardLogger()))
+	url, cancel, done := startServe(t, NewHandler(&fakeBookmarks{}, testUI, "1.2.3", discardLogger()))
 
 	resp, err := http.Get(url + "/data")
 	require.NoError(t, err)
@@ -301,13 +301,13 @@ func TestServeReturnsListenerError(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, ln.Close())
 
-	err = Serve(t.Context(), ln, NewHandler(&fakeBookmarks{}, testUI, discardLogger()), discardLogger())
+	err = Serve(t.Context(), ln, NewHandler(&fakeBookmarks{}, testUI, "1.2.3", discardLogger()), discardLogger())
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "serve")
 }
 
 func TestServeShutsDownWithUnusedConnection(t *testing.T) {
-	url, cancel, done := startServe(t, NewHandler(&fakeBookmarks{}, testUI, discardLogger()))
+	url, cancel, done := startServe(t, NewHandler(&fakeBookmarks{}, testUI, "1.2.3", discardLogger()))
 
 	// Browsers open connections ahead of time and may never send a request on them.
 	conn, err := net.Dial("tcp", strings.TrimPrefix(url, "http://"))
@@ -345,7 +345,7 @@ func TestAddTagEndpoint(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, "1.2.3", discardLogger())
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", cmp.Or(tc.contentType, "application/json"))
 			rec := httptest.NewRecorder()
@@ -386,7 +386,7 @@ func TestMoveEndpoint(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, "1.2.3", discardLogger())
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", cmp.Or(tc.contentType, "application/json"))
 			rec := httptest.NewRecorder()
@@ -431,7 +431,7 @@ func TestEditEndpoint(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, "1.2.3", discardLogger())
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", cmp.Or(tc.contentType, "application/json"))
 			rec := httptest.NewRecorder()
@@ -470,7 +470,7 @@ func TestAddFolderEndpoint(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, "1.2.3", discardLogger())
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/folders", strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", cmp.Or(tc.contentType, "application/json"))
 			rec := httptest.NewRecorder()
@@ -506,7 +506,7 @@ func TestAddLinkEndpoint(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewHandler(&fakeBookmarks{}, testUI, discardLogger())
+			h := NewHandler(&fakeBookmarks{}, testUI, "1.2.3", discardLogger())
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/bookmarks", strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()
@@ -539,7 +539,7 @@ func TestDeleteEndpoint(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, discardLogger())
+			h := NewHandler(&fakeBookmarks{err: tc.storeErr}, testUI, "1.2.3", discardLogger())
 			rec := httptest.NewRecorder()
 
 			h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), tc.method, tc.path, nil))
@@ -551,7 +551,7 @@ func TestDeleteEndpoint(t *testing.T) {
 
 func TestEventsStreamAndEndWithServer(t *testing.T) {
 	events := make(chan Event)
-	url, cancel, done := startServe(t, NewHandler(&fakeBookmarks{events: events}, testUI, discardLogger()))
+	url, cancel, done := startServe(t, NewHandler(&fakeBookmarks{events: events}, testUI, "1.2.3", discardLogger()))
 
 	resp, err := http.Get(url + "/events")
 	require.NoError(t, err)
@@ -592,7 +592,7 @@ func TestPinEndpoint(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			h := NewHandler(&fakeBookmarks{}, testUI, discardLogger())
+			h := NewHandler(&fakeBookmarks{}, testUI, "1.2.3", discardLogger())
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tc.path, strings.NewReader(tc.body))
 			req.Header.Set("Content-Type", "application/json")
 			rec := httptest.NewRecorder()

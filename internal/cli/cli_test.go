@@ -404,6 +404,7 @@ func TestRunServesData(t *testing.T) {
 				wantConfig = filepath.Join(home, tc.wantConfig)
 			}
 			assert.Equal(t, fmt.Sprintf(`linkz file loaded
+  Version:      %s
   Config file:  %s
   Linkz file:   %s
   Modified:     %s
@@ -412,7 +413,7 @@ func TestRunServesData(t *testing.T) {
 
   ➜  Web UI:  http://localhost:%d/ui/
 
-`, wantConfig, linkzPath, info.ModTime().Format(summaryTimeLayout), port), stdout.String())
+`, testVersion, wantConfig, linkzPath, info.ModTime().Format(summaryTimeLayout), port), stdout.String())
 			assert.Contains(t, stderr.String(), "server listening")
 			assert.Contains(t, stderr.String(), "server stopped")
 		})
@@ -1011,7 +1012,7 @@ func TestLoadLinkzFileRepairs(t *testing.T) {
 func TestSummaryShowsRepairs(t *testing.T) {
 	var out bytes.Buffer
 	loaded := &loadedFile{Path: "/x.json", File: &linkz.File{}, Repaired: 3}
-	require.NoError(t, writeSummary(&out, "", loaded, "http://localhost:1/ui/"))
+	require.NoError(t, writeSummary(&out, testVersion, "", loaded, "http://localhost:1/ui/"))
 	assert.Contains(t, out.String(), "  Bookmarks:    0 in 0 folders\n  Repaired:     3 bookmarks (ids, tags); file rewritten\n\n  ➜  Web UI:  http://localhost:1/ui/\n\n")
 }
 
@@ -1081,7 +1082,7 @@ func TestLoadLinkzFileServesRepairsWhenFileIsReadOnly(t *testing.T) {
 	assert.Equal(t, original, string(data), "the file is left alone")
 
 	var out bytes.Buffer
-	require.NoError(t, writeSummary(&out, "", loaded, "http://localhost:1/ui/"))
+	require.NoError(t, writeSummary(&out, testVersion, "", loaded, "http://localhost:1/ui/"))
 	assert.Contains(t, out.String(), "Repaired:     1 bookmark (ids, tags); file NOT rewritten")
 }
 
@@ -1340,10 +1341,10 @@ func TestLoadLinkzFileEncrypts(t *testing.T) {
 	assert.Equal(t, []string{"new"}, again.File.Find(testGUID).Tags)
 
 	var out bytes.Buffer
-	require.NoError(t, writeSummary(&out, "", loaded, "u"))
+	require.NoError(t, writeSummary(&out, testVersion, "", loaded, "u"))
 	assert.Contains(t, out.String(), "Encrypted:    yes, encrypted now (AES-256)\n")
 	out.Reset()
-	require.NoError(t, writeSummary(&out, "", again, "u"))
+	require.NoError(t, writeSummary(&out, testVersion, "", again, "u"))
 	assert.Contains(t, out.String(), "Encrypted:    yes (AES-256)\n")
 
 	_, err = loadLinkzFile(path, "wrong")

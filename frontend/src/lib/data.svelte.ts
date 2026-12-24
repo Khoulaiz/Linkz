@@ -19,6 +19,8 @@ class LinkzData {
 	error = $state<string>();
 	/** write tells whether the user may change bookmarks; unset until the server answers. */
 	write = $state<boolean>();
+	/** version is the version of the Linkz server, e.g. "1.2.3 (abc1234)"; unset until it answers. */
+	version = $state<string>();
 }
 
 /** linkzData is filled by loadOnce; both fields stay unset while loading. */
@@ -74,7 +76,10 @@ export function loadOnce(): void {
 	listen();
 	// Without an answer the UI stays read-only, which is safe.
 	loadAccess()
-		.then((w) => (linkzData.write = w))
+		.then((a) => {
+			linkzData.write = a.write;
+			linkzData.version = a.version;
+		})
 		.catch((e: unknown) => console.error(e));
 }
 

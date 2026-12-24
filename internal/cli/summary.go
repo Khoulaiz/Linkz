@@ -14,11 +14,11 @@ import (
 // summaryTimeLayout is how the linkz file's modification time is printed.
 const summaryTimeLayout = "2006-01-02 15:04:05 MST"
 
-// writeSummary prints where the served data comes from, how many bookmarks
-// it holds and where the web UI will be. configFile is empty when no config
-// file was read. The web UI link stands apart at the end, highlighted when w
-// is a terminal.
-func writeSummary(w io.Writer, configFile string, loaded *loadedFile, ui string) error {
+// writeSummary prints the version of Linkz, where the served data comes from,
+// how many bookmarks it holds and where the web UI will be. configFile is
+// empty when no config file was read. The web UI link stands apart at the end,
+// highlighted when w is a terminal.
+func writeSummary(w io.Writer, version, configFile string, loaded *loadedFile, ui string) error {
 	if configFile == "" {
 		configFile = "(none)"
 	}
@@ -44,6 +44,7 @@ func writeSummary(w io.Writer, configFile string, loaded *loadedFile, ui string)
 		ui = "\x1b[1;4;36m" + ui + "\x1b[0m" // bold, underlined, cyan
 	}
 	_, err := fmt.Fprintf(w, `linkz file loaded
+  Version:      %s
   Config file:  %s
   Linkz file:   %s
   Modified:     %s
@@ -52,7 +53,7 @@ func writeSummary(w io.Writer, configFile string, loaded *loadedFile, ui string)
 %s
   ➜  Web UI:  %s
 
-`, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), encryption, links, plural(folders, "folder"), repaired, ui)
+`, version, configFile, loaded.Path, loaded.ModTime.Format(summaryTimeLayout), encryption, links, plural(folders, "folder"), repaired, ui)
 	if err != nil {
 		return fmt.Errorf("write summary: %w", err)
 	}

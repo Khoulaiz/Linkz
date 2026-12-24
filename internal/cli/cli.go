@@ -308,25 +308,26 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 			if err != nil {
 				return err
 			}
-			if err := writeSummary(stdout, opts.activeConfig, loaded, uiURL(uint16(opts.port))); err != nil {
+			if err := writeSummary(stdout, version, opts.activeConfig, loaded, uiURL(uint16(opts.port))); err != nil {
 				return err
 			}
 			// Ends with ctx, when the server stops.
 			go bookmarks.Watch(ctx, opts.pollInterval, logger)
-			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, opts.writePassword, opts.favicons, bookmarks, settings, logger)
+			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, opts.writePassword, opts.favicons, bookmarks, settings, version, logger)
 		},
 	}
 }
 
 // serve runs the web server on port until ctx is cancelled. bookmarks is
-// served under /data and changed through the API (see server.NewHandler),
+// served under /data and changed through the API (see server.NewHandler, also
+// for version),
 // settings under server.SettingsPath and the icons of the bookmarked sites
 // under server.FaviconPath, or none unless favicons is set. Unless bindExtern
 // is set, the server listens on localhost only and rejects requests for other
 // host names; with bindExtern it listens on all interfaces. A non-empty
 // password requires HTTP Digest auth for every request, a non-empty
 // writePassword for every change (see server.DigestAuth).
-func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, favicons bool, bookmarks *store, settings server.Settings, logger *slog.Logger) error {
+func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, favicons bool, bookmarks *store, settings server.Settings, version string, logger *slog.Logger) error {
 	host := "localhost"
 	if bindExtern {
 		host = ""
@@ -348,7 +349,7 @@ func serve(ctx context.Context, port uint16, bindExtern bool, password, writePas
 		icons = favicon.New(logger)
 	}
 	mux.Handle(server.FaviconPath, server.NewFaviconHandler(bookmarks, icons, logger))
-	mux.Handle("/", server.NewHandler(bookmarks, ui, logger))
+	mux.Handle("/", server.NewHandler(bookmarks, ui, version, logger))
 	var handler http.Handler = mux
 	if password != "" || writePassword != "" {
 		handler = server.DigestAuth(password, writePassword, logger)(handler)

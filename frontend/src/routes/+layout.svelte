@@ -75,7 +75,19 @@
 							fill="var(--color-primary-contrast-500)"
 						/>
 					</svg>
-					<h1 class="h4">Linkz</h1>
+					<!-- On a phone, the version goes below the title: no room next to it. -->
+					<span class="flex max-md:flex-col md:items-center md:gap-2">
+						<h1 class="h4 max-md:leading-tight">Linkz</h1>
+						{#if linkzData.version}
+							<!-- Without the commit, which the tooltip shows. -->
+							<span
+								class="text-xs text-surface-600-400 max-md:leading-none"
+								title="Linkz {linkzData.version}"
+							>
+								{linkzData.version.split(' ')[0]}
+							</span>
+						{/if}
+					</span>
 				</span>
 				{#if counts}
 					<!-- No room next to the buttons on a phone. -->

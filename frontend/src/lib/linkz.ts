@@ -202,13 +202,21 @@ export async function loadLinkz(fetchFn: typeof fetch = fetch): Promise<LinkzFil
 	return (await res.json()) as LinkzFile;
 }
 
-/** loadAccess asks the server whether the user may change bookmarks. */
-export async function loadAccess(fetchFn: typeof fetch = fetch): Promise<boolean> {
+/** Access is what the server answers to GET /access. */
+export interface Access {
+	/** write tells whether the user may change bookmarks. */
+	write: boolean;
+	/** version is the version of Linkz, e.g. "1.2.3 (abc1234)". */
+	version: string;
+}
+
+/** loadAccess asks the server what the user may do and for its version. */
+export async function loadAccess(fetchFn: typeof fetch = fetch): Promise<Access> {
 	const res = await fetchFn('/access');
 	if (!res.ok) {
 		throw new Error(`loading /access failed: ${res.status} ${res.statusText}`);
 	}
-	return ((await res.json()) as { write: boolean }).write;
+	return (await res.json()) as Access;
 }
 
 /**

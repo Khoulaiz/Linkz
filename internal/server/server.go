@@ -92,9 +92,9 @@ type Bookmarks interface {
 }
 
 // NewHandler returns the linkz HTTP handler. bookmarks is served under
-// /data, and ui holds the frontend files served under UIPath. The returned
-// handler is safe for concurrent use as long as bookmarks and ui are.
-func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler {
+// /data, ui holds the frontend files served under UIPath, and version is the
+// version of Linkz, which the UI shows. The returned handler is safe for concurrent use as long as bookmarks and ui are.
+func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 
 	// GET /data responds with the parsed linkz file as JSON.
@@ -143,9 +143,13 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, logger *slog.Logger) http.Handler
 		}
 	})
 
-	// GET /access responds with what the user may do: {"write": bool}.
+	// GET /access responds with what the user may do and the version of
+	// Linkz: {"write": bool, "version": "..."}.
 	mux.HandleFunc("GET /access", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, map[string]bool{"write": CanWrite(r.Context())}, logger)
+		writeJSON(w, http.StatusOK, struct {
+			Write   bool   `json:"write"`
+			Version string `json:"version"`
+		}{CanWrite(r.Context()), version}, logger)
 	})
 
 	// GET /login redirects to the UI page in the query parameter next, or to
