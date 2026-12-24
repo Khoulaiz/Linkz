@@ -3,9 +3,8 @@
 # Running it again replaces an installed agent.
 #
 # Usage: install.sh [path to Linkz]
-# Without a path, it uses the Linkz found on your PATH, else ~/bin/Linkz.
-# Homebrew installs Linkz as $(brew --prefix)/bin/Linkz, which stays the same
-# across upgrades. Linkz reads ~/.config/linkz/config.toml.
+# Without a path, it uses the Linkz that Homebrew installed, else the one found
+# on your PATH, else ~/bin/Linkz. Linkz reads ~/.config/linkz/config.toml.
 set -eu
 
 label=io.github.khoulaiz.linkz
@@ -13,10 +12,28 @@ plist="$HOME/Library/LaunchAgents/$label.plist"
 domain="gui/$(id -u)"
 config="$HOME/.config/linkz/config.toml"
 
-linkz=${1:-$(command -v Linkz || echo "$HOME/bin/Linkz")}
+# find_linkz prints where Linkz is: the one Homebrew installed, even if brew or
+# its bin directory is not on the PATH, else the first on the PATH.
+find_linkz() {
+	# In Homebrew's Caskroom, the script belongs to the Homebrew above it.
+	here=$(cd "$(dirname "$0")" && pwd -P)
+	for prefix in "${here%%/Caskroom/*}" "$(brew --prefix 2>/dev/null)" /opt/homebrew /usr/local; do
+		if [ -x "$prefix/bin/Linkz" ]; then
+			echo "$prefix/bin/Linkz"
+			return
+		fi
+	done
+	command -v Linkz || echo "$HOME/bin/Linkz"
+}
+
+linkz=${1:-$(find_linkz)}
 case $linkz in
 /*) ;;
 *) linkz="$PWD/$linkz" ;;
+esac
+# A path in the Caskroom is gone after an upgrade; Homebrew's link to it stays.
+case $linkz in
+*/Caskroom/linkz/*/Linkz) linkz="${linkz%%/Caskroom/*}/bin/Linkz" ;;
 esac
 # The path goes into a shell command inside the plist's XML.
 case $linkz in

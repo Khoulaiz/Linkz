@@ -164,7 +164,7 @@ To show the icon of a site next to a bookmark, the Linkz server asks that site f
 
 ## Start at login
 
-First set `linkz_file` in the [config file](#configuration). Each system has its own scripts in the `install` folder of the archive. Each `install` script takes the path to the program. Without a path, it uses the `Linkz` it finds on your PATH, or else `~/bin/Linkz` (on Windows: the `Linkz.exe` in the unpacked archive). Running it again replaces the earlier setup.
+First set `linkz_file` in the [config file](#configuration). Each system has its own scripts in the `install` folder of the archive. Each `install` script takes the path to the program. Without a path, it uses the `Linkz` that Homebrew installed (macOS and Linux), or else the one it finds on your PATH, or else `~/bin/Linkz` (on Windows: the `Linkz.exe` in the unpacked archive). It prints which one it uses. Running it again replaces the earlier setup.
 
 ### macOS
 
