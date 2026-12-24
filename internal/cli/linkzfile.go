@@ -53,6 +53,15 @@ type loadedFile struct {
 	Encrypted bool
 }
 
+// hintIfSlow logs a hint after 5 seconds, unless the returned timer is stopped
+// before. macOS blocks opening a file on an online drive until the user has
+// allowed it on the desktop, and nothing else tells why Linkz does not answer.
+func hintIfSlow(path string, logger *slog.Logger) *time.Timer {
+	return time.AfterFunc(5*time.Second, func() {
+		logger.Warn("still waiting to open the linkz file; on a Mac, look on its desktop for a question to allow the access", "path", path)
+	})
+}
+
 // loadLinkzFile reads, validates and parses the linkz file at path. path may
 // be relative to the working directory and may start with "~" for the home
 // directory. Bookmarks that need a repair (see linkz.Repair) are fixed and the

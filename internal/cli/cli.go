@@ -291,7 +291,9 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 				return nil
 			}
 
+			hint := hintIfSlow(target, logger)
 			loaded, err := loadLinkzFile(target, opts.linkzPassword)
+			hint.Stop()
 			if err != nil {
 				return err
 			}

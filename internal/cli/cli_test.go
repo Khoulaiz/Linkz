@@ -20,6 +20,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -1604,5 +1605,28 @@ func TestRunRestartsOnConfigChange(t *testing.T) {
 		assert.Equal(t, 0, code, "stderr: %s", stderr.String())
 	case <-time.After(10 * time.Second):
 		t.Fatal("Run did not return after cancellation")
+	}
+}
+
+func TestHintIfSlow(t *testing.T) {
+	tests := []struct {
+		name string
+		wait time.Duration
+		want bool
+	}{
+		{"opened in time", 4 * time.Second, false},
+		{"still waiting", 6 * time.Second, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				var log bytes.Buffer
+				hint := hintIfSlow("/drive/linkz.json", slog.New(slog.NewTextHandler(&log, nil)))
+				time.Sleep(tt.wait)
+				hint.Stop()
+				synctest.Wait()
+				assert.Equal(t, tt.want, strings.Contains(log.String(), "/drive/linkz.json"), log.String())
+			})
+		})
 	}
 }

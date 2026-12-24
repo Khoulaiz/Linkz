@@ -150,7 +150,7 @@ Good to know:
 
 - **Keep the password safe.** Without it, nobody can open the file again. It is stored as plain text in `config.toml`, so don't share that file.
 - **Read an encrypted file:** `Linkz -decrypt` prints it decrypted.
-- **On a Mac, allow the access to the online drive.** If the file is in the folder of an online drive such as Proton Drive, macOS may ask whether Linkz may access it. The question only appears on the desktop of that Mac, not over ssh. Until you click "Allow", Linkz runs, but its web page does not load, and the log shows no error. So if Linkz does not answer after you installed it, log in to the desktop and look for this question. It may come again after an upgrade.
+- **On a Mac, allow the access to the online drive.** If the file is in the folder of an online drive such as Proton Drive, macOS may ask whether Linkz may access it. The question only appears on the desktop of that Mac, not over ssh. Until you click "Allow", Linkz runs, but its web page does not load, and the log says that it is still waiting to open the file. So if Linkz does not answer after you installed it, log in to the desktop and look for this question. It may come again after an upgrade.
 - **Changes are merged.** If two computers change the file before it has synced, Linkz merges the copy on disk with its own: new bookmarks from both sides are kept, the newer change of a bookmark wins, and deleted bookmarks stay deleted. A bookmark deleted on one computer comes back if the other one changed it in the meantime. If your file sharing service keeps a second copy instead, Linkz does not read it.
 
 ## Resource use
