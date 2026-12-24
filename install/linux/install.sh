@@ -57,7 +57,7 @@ if ! systemctl --user show-environment >/dev/null 2>&1; then
 fi
 
 mkdir -p "$dir" "$(dirname "$log")"
-sed "s|\"%h/bin/Linkz\"|\"$linkz\"|" "$(dirname "$0")/$unit" >"$dir/$unit"
+sed "s|^ExecStart=.*|ExecStart=\"$linkz\"|" "$(dirname "$0")/$unit" >"$dir/$unit"
 systemctl --user daemon-reload
 systemctl --user enable "$unit"
 systemctl --user restart "$unit"

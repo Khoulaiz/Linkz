@@ -6,10 +6,10 @@
   set at least linkz_file there.
 
   install.sh and restart.sh in this directory do the first and the last step.
-  install.sh also replaces $HOME/bin/Linkz below with where Linkz is, for
-  example $(brew --prefix)/bin/Linkz.
+  This file starts the Linkz that Homebrew installed, else ~/bin/Linkz.
+  install.sh replaces these places with the one where it finds Linkz.
 
-  Install by hand, for Linkz in ~/bin:
+  Install by hand:
     cp io.github.khoulaiz.linkz.plist ~/Library/LaunchAgents/
     launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/io.github.khoulaiz.linkz.plist
 
@@ -32,7 +32,7 @@
 	<array>
 		<string>/bin/sh</string>
 		<string>-c</string>
-		<string>exec "$HOME/bin/Linkz" &gt;&gt; "$HOME/Library/Logs/io.github.khoulaiz.linkz.log" 2&gt;&amp;1</string>
+		<string>exec &gt;&gt; "$HOME/Library/Logs/io.github.khoulaiz.linkz.log" 2&gt;&amp;1; for linkz in /opt/homebrew/bin/Linkz /usr/local/bin/Linkz "$HOME/bin/Linkz"; do [ ! -x "$linkz" ] || exec "$linkz"; done; echo "Linkz not found; last tried $linkz"; exit 127</string>
 	</array>
 
 	<!-- Start at login. -->

@@ -117,6 +117,12 @@ homebrew_casks:
               FileUtils.cp saved, plist if restore
               saved.delete
               if restore
+                # bootstrap fails while the old Linkz is still stopping.
+                30.times do
+                  break unless system_command("/bin/launchctl", args: ["print", "gui/#{Process.uid}/io.github.khoulaiz.linkz"], must_succeed: false, print_stderr: false).success?
+
+                  sleep 1
+                end
                 system_command "/bin/launchctl", args: ["bootstrap", "gui/#{Process.uid}", plist.to_s], must_succeed: false
               end
             end

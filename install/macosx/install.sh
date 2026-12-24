@@ -51,8 +51,14 @@ if [ ! -f "$config" ]; then
 fi
 
 mkdir -p "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"
-# Unload an installed agent first; bootstrap refuses a loaded one.
+# Unload an installed agent first; bootstrap refuses a loaded one, also while
+# Linkz is still stopping, which takes a few seconds.
 launchctl bootout "$domain/$label" 2>/dev/null || true
-sed "s|\"\$HOME/bin/Linkz\"|\"$linkz\"|" "$(dirname "$0")/$label.plist" >"$plist"
+tries=30
+while [ $tries -gt 0 ] && launchctl print "$domain/$label" >/dev/null 2>&1; do
+	sleep 1
+	tries=$((tries - 1))
+done
+sed "s|for linkz in [^;]*;|for linkz in \"$linkz\";|" "$(dirname "$0")/$label.plist" >"$plist"
 launchctl bootstrap "$domain" "$plist"
 echo "installed $plist for $linkz; log: $HOME/Library/Logs/$label.log"

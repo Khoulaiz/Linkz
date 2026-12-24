@@ -4,10 +4,10 @@
 # set at least linkz_file there.
 #
 # install.sh, restart.sh and uninstall.sh in this directory do the steps below.
-# install.sh also replaces %h/bin/Linkz below with where Linkz is, for example
-# /home/linuxbrew/.linuxbrew/bin/Linkz.
+# This file starts the Linkz that Homebrew installed, else ~/bin/Linkz.
+# install.sh replaces the ExecStart line with where it finds Linkz.
 #
-# Install by hand, for Linkz in ~/bin:
+# Install by hand:
 #   mkdir -p ~/.config/systemd/user ~/.local/state/linkz
 #   cp linkz.service ~/.config/systemd/user/
 #   systemctl --user daemon-reload
@@ -25,8 +25,8 @@ Description=Linkz bookmark server
 Documentation=https://github.com/Khoulaiz/Linkz
 
 [Service]
-# %h is your home directory.
-ExecStart="%h/bin/Linkz"
+# %h is your home directory, $$ a single $.
+ExecStart=/bin/sh -c 'for linkz in /home/linuxbrew/.linuxbrew/bin/Linkz "%h/bin/Linkz"; do [ ! -x "$$linkz" ] || exec "$$linkz"; done; echo "Linkz not found; last tried $$linkz"; exit 127'
 # Not the journal: Debian keeps no journal of its own for each user.
 StandardOutput=append:%h/.local/state/linkz/linkz.log
 StandardError=inherit
