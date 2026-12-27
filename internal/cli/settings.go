@@ -148,11 +148,11 @@ func checkLinkzFile(path, password string) error {
 	if path == "" {
 		return fmt.Errorf("%w: linkz_file is needed, as no linkz file is given on the command line", server.ErrInvalidSettings)
 	}
-	resolved, _, data, _, err := readLinkzFile(path, password)
+	loaded, data, err := readLinkzFile(path, password)
 	if err != nil {
 		return fmt.Errorf("%w: %w", server.ErrInvalidSettings, err)
 	}
-	if _, err := linkz.Parse(resolved, data); err != nil {
+	if _, err := linkz.Parse(loaded.Path, data); err != nil {
 		return fmt.Errorf("%w: parse linkz file: %w", server.ErrInvalidSettings, err)
 	}
 	return nil

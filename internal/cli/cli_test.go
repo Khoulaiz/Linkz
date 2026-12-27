@@ -1036,7 +1036,8 @@ func TestLoadLinkzFileRepairsThroughSymlink(t *testing.T) {
 	assert.Contains(t, string(data), loaded.File.Bookmarks[0].GUID, "the real file is repaired")
 	entries, err := os.ReadDir(filepath.Dir(target))
 	require.NoError(t, err)
-	assert.Len(t, entries, 1, "no temporary file is left behind")
+	require.Len(t, entries, 2, "only the bookmark file and its lock remain")
+	assert.Equal(t, ".linkz.json.lock", entries[0].Name())
 }
 
 func TestLoadLinkzFileMergesHashTagWithPlainTag(t *testing.T) {
@@ -1163,6 +1164,64 @@ func TestStoreAddTagMergesFileChangedOnDisk(t *testing.T) {
 	assert.Contains(t, string(data), `"b"`, "the new tag is saved")
 	assert.Equal(t, server.Event{Type: server.EventReload}, <-events, "other pages reload")
 	assert.Empty(t, events, "one event for the merge and the change")
+}
+
+func TestConcurrentStoresPreserveAdditions(t *testing.T) {
+	first, path := newTestStore(t, t.TempDir())
+	loaded, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+	second, err := newStore(loaded, "")
+	require.NoError(t, err)
+
+	start := make(chan struct{})
+	done := make(chan error, 2)
+	for i, s := range []*store{first, second} {
+		go func() {
+			<-start
+			_, err := s.AddLink("", "", fmt.Sprintf("https://%d.example", i), "", nil, "")
+			done <- err
+		}()
+	}
+	close(start)
+	for range 2 {
+		assert.NoError(t, <-done)
+	}
+	got, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+	assert.True(t, got.File.HasURL("https://0.example"))
+	assert.True(t, got.File.HasURL("https://1.example"))
+}
+
+func TestStoreCannotWriteWithoutLock(t *testing.T) {
+	dir := t.TempDir()
+	path := filepath.Join(dir, "linkz.json")
+	original := []byte(`{"bookmarks":[{"url":"https://a.example"}]}`)
+	require.NoError(t, os.WriteFile(path, original, 0o600))
+	require.NoError(t, os.Mkdir(filepath.Join(dir, ".linkz.json.lock"), 0o700))
+
+	loaded, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+	require.Error(t, loaded.RewriteErr)
+	s, err := newStore(loaded, "")
+	require.NoError(t, err)
+	assert.True(t, s.HasURL("https://a.example"))
+	_, err = s.AddLink("", "", "https://new.example", "", nil, "")
+	require.Error(t, err)
+	assert.False(t, s.HasURL("https://new.example"))
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, original, got)
+}
+
+func TestStoreSaveDetectsSameSizeAndTime(t *testing.T) {
+	s, path := newTestStore(t, t.TempDir())
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, bytes.ReplaceAll(data, []byte("a.example"), []byte("z.example")), 0o600))
+	require.NoError(t, os.Chtimes(path, s.loaded.ModTime, s.loaded.ModTime))
+	_, err = s.AddLink("", "", "https://new.example", "", nil, "")
+	require.NoError(t, err)
+	assert.True(t, s.HasURL("https://z.example"))
 }
 
 func TestStoreMergesOverwrittenFile(t *testing.T) {

@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -12,6 +13,8 @@ import (
 	"path/filepath"
 	"sync"
 	"time"
+
+	"github.com/gofrs/flock"
 
 	"linkz/internal/linkz"
 	"linkz/internal/server"
@@ -30,6 +33,7 @@ var (
 
 // loadedFile is a parsed linkz file together with where it came from.
 type loadedFile struct {
+	digest [sha256.Size]byte // exact bytes on disk, including encryption
 	// Path is the absolute path of the file.
 	Path string
 	// ModTime is the file's modification time when it was read.
@@ -62,6 +66,35 @@ func hintIfSlow(path string, logger *slog.Logger) *time.Timer {
 	})
 }
 
+// linkzLock belongs to one read-modify-write operation. Keep its file in
+// place so a rename never separates a waiting writer from the next one.
+type linkzLock struct {
+	target string
+	file   *flock.Flock
+	err    error // allow read-only access when locking fails
+}
+
+func lockLinkzFile(path string) linkzLock {
+	target, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		return linkzLock{target: path, err: fmt.Errorf("resolve linkz file: %w", err)}
+	}
+	name := filepath.Join(filepath.Dir(target), "."+filepath.Base(target)+".lock")
+	file := flock.New(name, flock.SetFlag(os.O_CREATE|os.O_RDWR))
+	if err := file.Lock(); err != nil {
+		return linkzLock{target: target, err: fmt.Errorf("lock linkz file: %w", err)}
+	}
+	return linkzLock{target: target, file: file}
+}
+
+func (l linkzLock) release(err *error) {
+	if l.file != nil {
+		if e := l.file.Unlock(); e != nil {
+			*err = errors.Join(*err, fmt.Errorf("unlock linkz file: %w", e))
+		}
+	}
+}
+
 // loadLinkzFile reads, validates and parses the linkz file at path. path may
 // be relative to the working directory and may start with "~" for the home
 // directory. Bookmarks that need a repair (see linkz.Repair) are fixed and the
@@ -71,20 +104,30 @@ func hintIfSlow(path string, logger *slog.Logger) *time.Timer {
 // With a password, an encrypted file is decrypted (see package vault), and a
 // plain file is read as is and rewritten encrypted. Without one, an encrypted
 // file is refused with ErrLinkzFileEncrypted.
-func loadLinkzFile(path, password string) (*loadedFile, error) {
-	resolved, info, data, key, err := readLinkzFile(path, password)
+func loadLinkzFile(path, password string) (loaded *loadedFile, err error) {
+	path, err = absPath(path)
+	if err != nil {
+		return nil, fmt.Errorf("resolve linkz file: %w", err)
+	}
+	lock := lockLinkzFile(path)
+	defer lock.release(&err)
+	return lock.load(path, password)
+}
+
+func (l linkzLock) load(path, password string) (*loadedFile, error) {
+	loaded, data, err := readTarget(path, l.target, password)
 	if err != nil {
 		return nil, err
 	}
 
-	f, err := linkz.Parse(resolved, data)
+	f, err := linkz.Parse(path, data)
 	if err != nil {
 		return nil, fmt.Errorf("parse linkz file: %w", err)
 	}
 
-	loaded := &loadedFile{Path: resolved, ModTime: info.ModTime(), Size: info.Size(), Perm: info.Mode().Perm(), File: f, Key: key}
+	loaded.File = f
 	// A plain file is always rewritten, to encrypt it.
-	if password != "" && key == nil {
+	if password != "" && loaded.Key == nil {
 		if loaded.Key, err = vault.NewKey(password); err != nil {
 			return nil, fmt.Errorf("encrypt linkz file: %w", err)
 		}
@@ -94,71 +137,69 @@ func loadLinkzFile(path, password string) (*loadedFile, error) {
 	if loaded.Repaired == 0 && !loaded.Encrypted {
 		return loaded, nil
 	}
-	if err := rewriteLinkzFile(resolved, f, loaded.Perm, loaded.Key); err != nil {
-		loaded.RewriteErr = err
-		return loaded, nil
-	}
-	if info, err = os.Stat(resolved); err != nil {
-		return nil, fmt.Errorf("rewrite repaired linkz file: %w", err)
-	}
-	loaded.ModTime, loaded.Size = info.ModTime(), info.Size()
+	loaded.RewriteErr = l.rewrite(loaded, f)
 	return loaded, nil
 }
 
-// readLinkzFile reads the linkz file at path (see loadLinkzFile) and returns
-// its absolute path, its file info and its contents, decrypted if the file is
-// encrypted. key is the key of an encrypted file, nil for a plain one.
-func readLinkzFile(path, password string) (resolved string, info iofs.FileInfo, data []byte, key *vault.Key, err error) {
-	resolved, err = absPath(path)
+// readLinkzFile reads metadata and decrypted contents without parsing or rewriting.
+func readLinkzFile(path, password string) (*loadedFile, []byte, error) {
+	resolved, err := absPath(path)
 	if err != nil {
-		return "", nil, nil, nil, fmt.Errorf("linkz file %q: %w", path, err)
+		return nil, nil, fmt.Errorf("linkz file %q: %w", path, err)
 	}
 
-	info, err = os.Stat(resolved)
-	switch {
-	case errors.Is(err, iofs.ErrNotExist):
-		return "", nil, nil, nil, fmt.Errorf("%w: %s", ErrLinkzFileNotFound, resolved)
-	case err != nil:
-		return "", nil, nil, nil, fmt.Errorf("%w: %s: %w", ErrLinkzFileNotReadable, resolved, err)
-	case info.IsDir():
-		return "", nil, nil, nil, fmt.Errorf("%w: %s is a directory", ErrLinkzFileNotReadable, resolved)
-	}
-
-	data, err = os.ReadFile(resolved)
-	if err != nil {
-		return "", nil, nil, nil, fmt.Errorf("%w: %s: %w", ErrLinkzFileNotReadable, resolved, err)
-	}
-	if !vault.IsEncrypted(data) {
-		return resolved, info, data, nil, nil
-	}
-	if password == "" {
-		return "", nil, nil, nil, fmt.Errorf("%w: %s", ErrLinkzFileEncrypted, resolved)
-	}
-	if data, key, err = vault.Decrypt(data, password); err != nil {
-		return "", nil, nil, nil, fmt.Errorf("decrypt linkz file %s (check linkz_password in the config file): %w", resolved, err)
-	}
-	return resolved, info, data, key, nil
+	return readTarget(resolved, resolved, password)
 }
 
-// rewriteLinkzFile replaces the linkz file at path with f, encrypted with
-// key unless key is nil.
-func rewriteLinkzFile(path string, f *linkz.File, perm iofs.FileMode, key *vault.Key) error {
+// Keep the configured path for polling and errors, but read the locked target.
+func readTarget(path, target, password string) (*loadedFile, []byte, error) {
+	info, err := os.Stat(target)
+	switch {
+	case errors.Is(err, iofs.ErrNotExist):
+		return nil, nil, fmt.Errorf("%w: %s", ErrLinkzFileNotFound, path)
+	case err != nil:
+		return nil, nil, fmt.Errorf("%w: %s: %w", ErrLinkzFileNotReadable, path, err)
+	case info.IsDir():
+		return nil, nil, fmt.Errorf("%w: %s is a directory", ErrLinkzFileNotReadable, path)
+	}
+
+	data, err := os.ReadFile(target)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %s: %w", ErrLinkzFileNotReadable, path, err)
+	}
+	loaded := &loadedFile{Path: path, ModTime: info.ModTime(), Size: info.Size(), Perm: info.Mode().Perm(), digest: sha256.Sum256(data)}
+	if !vault.IsEncrypted(data) {
+		return loaded, data, nil
+	}
+	if password == "" {
+		return nil, nil, fmt.Errorf("%w: %s", ErrLinkzFileEncrypted, path)
+	}
+	if data, loaded.Key, err = vault.Decrypt(data, password); err != nil {
+		return nil, nil, fmt.Errorf("decrypt linkz file %s (check linkz_password in the config file): %w", path, err)
+	}
+	return loaded, data, nil
+}
+
+func (l linkzLock) rewrite(loaded *loadedFile, f *linkz.File) error {
+	if l.err != nil {
+		return l.err
+	}
 	data, err := linkz.Encode(f)
 	if err != nil {
 		return err
 	}
-	if key != nil {
-		data = key.Encrypt(data)
+	if loaded.Key != nil {
+		data = loaded.Key.Encrypt(data)
 	}
-	// Write to the file a symlink points to; renaming over the link would
-	// replace it with a copy and leave the real file unchanged.
-	target, err := filepath.EvalSymlinks(path)
+	if err := replaceFile(l.target, data, loaded.Perm); err != nil {
+		return fmt.Errorf("rewrite linkz file: %w", err)
+	}
+	info, err := os.Stat(l.target)
 	if err != nil {
-		return fmt.Errorf("rewrite linkz file: %w", err)
+		return fmt.Errorf("stat saved linkz file: %w", err)
 	}
-	if err := replaceFile(target, data, perm); err != nil {
-		return fmt.Errorf("rewrite linkz file: %w", err)
-	}
+	loaded.ModTime, loaded.Size = info.ModTime(), info.Size()
+	loaded.digest = sha256.Sum256(data)
 	return nil
 }
 
@@ -277,16 +318,18 @@ func (s *store) Poll(logger *slog.Logger) {
 	s.seen = cur
 	// shortcut: holds mu while reading, which with linkz_password includes
 	// deriving the key (a fraction of a second); fine for one user.
-	loaded, merged, err := s.merge(s.loaded.File)
+	lock := lockLinkzFile(path)
+	loaded, merged, err := s.merge(lock, s.loaded.File)
 	var wrote bool
 	var writeErr error
 	if err == nil {
 		var data []byte
 		if data, err = jsonv2.Marshal(merged); err == nil && !bytes.Equal(data, s.data) {
-			writeErr = s.write(merged)
+			writeErr = s.write(lock, merged)
 			wrote = writeErr == nil
 		}
 	}
+	lock.release(&writeErr)
 	s.mu.Unlock()
 
 	if err != nil {
@@ -446,7 +489,7 @@ func (s *store) change(fn func(f *linkz.File) error) error {
 // save writes f as the linkz file, makes it the served one and sends
 // server.EventReload, so other open pages show it too. It does nothing if f
 // equals the served file. Callers hold mu.
-func (s *store) save(f *linkz.File) error {
+func (s *store) save(f *linkz.File) (err error) {
 	data, err := jsonv2.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("encode linkz file: %w", err)
@@ -454,18 +497,24 @@ func (s *store) save(f *linkz.File) error {
 	if bytes.Equal(data, s.data) {
 		return nil // e.g. a move into the folder the bookmark is in
 	}
-	info, err := os.Stat(s.loaded.Path)
+	lock := lockLinkzFile(s.loaded.Path)
+	if lock.err != nil {
+		return lock.err
+	}
+	defer lock.release(&err)
+	// A second writer can replace the file without changing its size or timestamp.
+	disk, err := os.ReadFile(lock.target)
 	if err != nil {
 		return fmt.Errorf("save linkz file: %w", err)
 	}
-	merged := !info.ModTime().Equal(s.loaded.ModTime) || info.Size() != s.loaded.Size
+	merged := sha256.Sum256(disk) != s.loaded.digest
 	if merged {
 		// Changed on disk, e.g. by another computer sharing the file.
-		if _, f, err = s.merge(f); err != nil {
+		if _, f, err = s.merge(lock, f); err != nil {
 			return fmt.Errorf("%w: %w", ErrLinkzFileChanged, err)
 		}
 	}
-	err = s.write(f)
+	err = s.write(lock, f)
 	// After a merge the bookmarks from the disk are served even if err is set.
 	if err == nil || merged {
 		s.send(server.Event{Type: server.EventReload})
@@ -476,8 +525,8 @@ func (s *store) save(f *linkz.File) error {
 // merge reads the linkz file from disk, serves it from now on and returns it
 // with ours merged into it (see linkz.Merge); ours is not written. Callers
 // hold mu.
-func (s *store) merge(ours *linkz.File) (*loadedFile, *linkz.File, error) {
-	theirs, err := loadLinkzFile(s.loaded.Path, s.password)
+func (s *store) merge(lock linkzLock, ours *linkz.File) (*loadedFile, *linkz.File, error) {
+	theirs, err := lock.load(s.loaded.Path, s.password)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -493,20 +542,15 @@ func (s *store) merge(ours *linkz.File) (*loadedFile, *linkz.File, error) {
 
 // write writes f as the linkz file and makes it the served one. Callers hold
 // mu.
-func (s *store) write(f *linkz.File) error {
+func (s *store) write(lock linkzLock, f *linkz.File) error {
 	data, err := jsonv2.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("encode linkz file: %w", err)
 	}
-	if err := rewriteLinkzFile(s.loaded.Path, f, s.loaded.Perm, s.loaded.Key); err != nil {
+	if err := lock.rewrite(s.loaded, f); err != nil {
 		return err
 	}
-	info, err := os.Stat(s.loaded.Path)
-	if err != nil {
-		return fmt.Errorf("save linkz file: %w", err)
-	}
-	s.loaded.ModTime, s.loaded.Size = info.ModTime(), info.Size()
-	s.seen = fileStamp{size: info.Size(), modTime: info.ModTime()}
+	s.seen = fileStamp{size: s.loaded.Size, modTime: s.loaded.ModTime}
 	s.loaded.File = f
 	s.data = data
 	return nil

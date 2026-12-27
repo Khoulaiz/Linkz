@@ -281,7 +281,7 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 			}
 
 			if opts.decrypt {
-				_, _, data, _, err := readLinkzFile(target, opts.linkzPassword)
+				_, data, err := readLinkzFile(target, opts.linkzPassword)
 				if err != nil {
 					return err
 				}

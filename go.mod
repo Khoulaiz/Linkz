@@ -3,6 +3,7 @@ module linkz
 go 1.27.5
 
 require (
+	github.com/gofrs/flock v0.13.0
 	github.com/pelletier/go-toml/v2 v2.0.9
 	github.com/peterbourgon/ff/v4 v4.0.0-beta.1
 	github.com/rs/xid v1.6.0
