@@ -55,28 +55,45 @@ func releaseData(ctx context.Context, client *http.Client, url string, limit int
 	return data, nil
 }
 
-// The browser confirms a tag. Only GitHub supplies the version and digest,
-// and the running server selects the platform and download URL.
-func releaseArchive(ctx context.Context, client *http.Client, version, tag, archive string) ([]byte, error) {
-	current, _, _ := strings.Cut(version, " ")
-	current = "v" + strings.TrimPrefix(current, "v")
-	if !semver.IsValid(current) || tag == "" || semver.Canonical(tag) != tag ||
-		semver.Prerelease(tag) != "" || semver.Compare(tag, current) <= 0 {
-		return nil, errors.New("expected a newer stable release")
-	}
+type githubRelease struct {
+	Tag               string `json:"tag_name"`
+	Draft, Prerelease bool
+	Assets            []struct{ Name, Digest string }
+}
+
+func latestRelease(ctx context.Context, client *http.Client) (*githubRelease, error) {
 	meta, err := releaseData(ctx, client, latestURL, 1<<20)
 	if err != nil {
 		return nil, err
 	}
-	var release struct {
-		Tag               string `json:"tag_name"`
-		Draft, Prerelease bool
-		Assets            []struct{ Name, Digest string }
-	}
+	var release githubRelease
 	if err := json.Unmarshal(meta, &release); err != nil {
 		return nil, fmt.Errorf("decode release: %w", err)
 	}
-	if release.Draft || release.Prerelease || release.Tag != tag {
+	if release.Draft || release.Prerelease || release.Tag == "" || semver.Canonical(release.Tag) != release.Tag || semver.Prerelease(release.Tag) != "" {
+		return nil, errors.New("expected a stable GitHub release")
+	}
+	return &release, nil
+}
+
+func versionTag(version string) string {
+	build, _, _ := strings.Cut(version, " ")
+	return "v" + strings.TrimPrefix(build, "v")
+}
+
+// The browser or CLI confirms a tag. Only GitHub supplies the version and digest,
+// and the running server selects the platform and download URL.
+func releaseArchive(ctx context.Context, client *http.Client, version, tag, archive string) ([]byte, error) {
+	current := versionTag(version)
+	if !semver.IsValid(current) || tag == "" || semver.Canonical(tag) != tag ||
+		semver.Prerelease(tag) != "" || semver.Compare(tag, current) <= 0 {
+		return nil, errors.New("expected a newer stable release")
+	}
+	release, err := latestRelease(ctx, client)
+	if err != nil {
+		return nil, err
+	}
+	if release.Tag != tag {
 		return nil, errors.New("release is no longer the latest stable version")
 	}
 	for _, asset := range release.Assets {

@@ -104,10 +104,10 @@ type Bookmarks interface {
 
 // NewHandler returns the linkz HTTP handler. bookmarks is served under
 // /data, ui holds the frontend files served under UIPath, and version is the
-// version of Linkz, which the UI shows. restart requests a graceful restart
-// with the new executable after a standalone update. The handler is safe for
+// version of Linkz, which the UI shows. A nil updates setting disables
+// remote upgrades and standalone restarts. The handler is safe for
 // concurrent use as long as bookmarks and ui are.
-func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, restart func(string), logger *slog.Logger) http.Handler {
+func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, updates *Updates, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 
 	// GET /data responds with the parsed linkz file as JSON.
@@ -156,12 +156,12 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, restart func(stri
 		}
 	})
 
-	install, err := detectInstallation(version, restart)
+	install, err := detectInstallation(version, updates)
 	if err != nil {
 		logger.Warn("cannot identify Linkz installation", "err", err)
 	}
 	mux.HandleFunc("POST /upgrade", upgradeHandler(install, logger))
-	// GET /access includes installation instructions only for local writers.
+	// GET /access includes installation instructions only for eligible writers.
 	mux.HandleFunc("GET /access", func(w http.ResponseWriter, r *http.Request) {
 		access := struct {
 			Write         bool          `json:"write"`
@@ -169,9 +169,14 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, restart func(stri
 			WriterVersion int           `json:"writerVersion"`
 			Installation  *installation `json:"installation,omitempty"`
 		}{Write: CanWrite(r.Context()), Version: version, WriterVersion: linkz.WriterVersion}
-		if localWriter(r) {
-			access.Installation = &install
+		if install.canUpgrade(r) {
+			visible := install
+			if install.admin != nil {
+				visible.AdminChallenge = install.admin.challenge()
+			}
+			access.Installation = &visible
 		}
+		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, access, logger)
 	})
 

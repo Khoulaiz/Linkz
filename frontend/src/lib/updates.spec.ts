@@ -1,5 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { isNewer, latestRelease, upgradeLinkz } from './updates.ts';
+import { isNewer, latestRelease, upgradeInstallation, upgradeLinkz } from './updates.ts';
+
+describe('upgrade controls', () => {
+	it.each([
+		['localhost', true, false, true],
+		['server', true, false, false],
+		['server', true, true, true],
+		['linkz.example.org', true, true, true],
+		['linkz.example.org', false, true, false]
+	] as const)('checks %s, write=%s, remote=%s', (hostname, write, remoteUpdates, visible) => {
+		const installation = { kind: 'standalone' as const, remoteUpdates };
+		const access = { version: '1.0.5', writerVersion: 1, write, installation };
+		expect(upgradeInstallation(access, hostname)).toEqual(visible ? installation : undefined);
+	});
+});
 
 describe('release checks', () => {
 	it.each([
@@ -82,4 +96,31 @@ describe('Linkz upgrades', () => {
 			)
 		).rejects.toThrow('Already running');
 	});
+});
+
+it('sends a fresh admin proof only to the upgrade endpoint', async () => {
+	const requests: string[] = [];
+	const result = await upgradeLinkz(
+		'1.2.2',
+		'v1.2.3',
+		async (url, options) => {
+			requests.push(String(url));
+			expect(JSON.stringify(options)).not.toContain('test-ä');
+			if (url === '/upgrade') {
+				expect(options?.headers).toMatchObject({
+					'X-Linkz-Challenge': 'example-challenge',
+					'X-Linkz-Proof': 'q1ke1v5KtEofNbfCP6ZvQgGcoav7KWZ_vuIIOIVB5NQ'
+				});
+				return new Response(null, { status: 202 });
+			}
+			expect(options?.headers).toBeUndefined();
+			return Response.json({
+				version: '1.2.3',
+				installation: { adminChallenge: 'example-challenge' }
+			});
+		},
+		'test-ä'
+	);
+	expect(requests).toEqual(['/access', '/upgrade', '/access']);
+	expect(result).toBe('v1.2.3');
 });

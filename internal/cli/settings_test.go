@@ -180,3 +180,20 @@ func TestSettingsOverrides(t *testing.T) {
 		})
 	}
 }
+
+func TestAdminPasswordConfigOnly(t *testing.T) {
+	dir := t.TempDir()
+	_, path := newTestStore(t, dir)
+	s := &configSettings{path: filepath.Join(dir, "config.toml"), argFile: path}
+	require.NoError(t, os.WriteFile(s.path, []byte("admin_password = 'private-secret'\n"), 0600))
+	view, err := s.Settings()
+	require.NoError(t, err)
+	assert.Equal(t, server.Config{Favicons: true}, view.Config)
+	view.Config.Password = "read"
+	view, err = s.SaveSettings(view.Config)
+	require.NoError(t, err)
+	assert.Equal(t, server.Config{Password: "read", Favicons: true}, view.Config)
+	opts, err := parseCLI(t, nil, "-config", s.path)
+	require.NoError(t, err)
+	assert.Equal(t, "private-secret", opts.adminPassword)
+}

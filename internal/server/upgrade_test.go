@@ -56,10 +56,12 @@ func TestHomebrewUpgrade(t *testing.T) {
 	for _, tc := range []struct {
 		name, fail, want string
 		status           int
+		remote           bool
 	}{
-		{"success", "", "update\nupgrade --cask linkz\n", http.StatusOK},
-		{"update fails", "update", "update\n", http.StatusInternalServerError},
-		{"upgrade fails", "upgrade", "update\nupgrade --cask linkz\n", http.StatusInternalServerError},
+		{"success", "", "update\nupgrade --cask linkz\n", http.StatusOK, false},
+		{"remote", "", "update\nupgrade --cask linkz\n", http.StatusOK, true},
+		{"update fails", "update", "update\n", http.StatusInternalServerError, false},
+		{"upgrade fails", "upgrade", "update\nupgrade --cask linkz\n", http.StatusInternalServerError, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("FAIL", tc.fail)
@@ -68,9 +70,27 @@ func TestHomebrewUpgrade(t *testing.T) {
 echo "$*" >> "$0.log"
 [ "$1" != "$FAIL" ]
 `), 0700))
-			h := upgradeHandler(installation{Kind: "homebrew", brew: brew}, discardLogger())
+			install := installation{Kind: "homebrew", brew: brew, RemoteUpdates: tc.remote}
+			if tc.remote {
+				install.admin = newUpgradeAdmin("test-admin")
+			}
+			h := upgradeHandler(install, discardLogger())
+			r := upgradeRequest(t)
+			if tc.remote {
+				r.Host = "server:8888"
+				r.RemoteAddr = "192.0.2.1:1234"
+				r.Header.Set("Origin", "http://server:8888")
+				r.Header.Set("X-Linkz-Release", "v1.2.3")
+				denied := httptest.NewRecorder()
+				h.ServeHTTP(denied, r)
+				require.Equal(t, http.StatusForbidden, denied.Code)
+				require.NoFileExists(t, brew+".log")
+				challenge := install.admin.challenge()
+				r.Header.Set("X-Linkz-Challenge", challenge)
+				r.Header.Set("X-Linkz-Proof", adminProof([]byte("test-admin"), challenge, "v1.2.3"))
+			}
 			w := httptest.NewRecorder()
-			h.ServeHTTP(w, upgradeRequest(t))
+			h.ServeHTTP(w, r)
 			assert.Equal(t, tc.status, w.Code)
 			got, err := os.ReadFile(brew + ".log")
 			require.NoError(t, err)

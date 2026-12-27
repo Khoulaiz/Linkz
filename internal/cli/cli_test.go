@@ -207,6 +207,18 @@ func TestRun(t *testing.T) {
 			wantStderr: "cannot be used together",
 		},
 		{
+			name:       "update is rejected in config file",
+			files:      map[string]string{defaultConfigFile: "update = true\n"},
+			wantCode:   1,
+			wantStderr: "not supported",
+		},
+		{
+			name:       "update rejects other commands",
+			args:       []string{"-update", "-version"},
+			wantCode:   1,
+			wantStderr: "-update only accepts",
+		},
+		{
 			name:       "decrypt is rejected in config file",
 			files:      map[string]string{defaultConfigFile: "decrypt = true\n"},
 			args:       []string{"world"},
@@ -1459,7 +1471,7 @@ func mustReadFile(t *testing.T, path string) []byte {
 func TestExampleConfigParses(t *testing.T) {
 	setting := regexp.MustCompile(`(?m)^# (\w+ = )`)
 	config := setting.ReplaceAllString(string(example.ConfigTOML), "$1")
-	require.Len(t, setting.FindAllString(string(example.ConfigTOML), -1), 8, "settings in the example")
+	require.Len(t, setting.FindAllString(string(example.ConfigTOML), -1), 10, "settings in the example")
 
 	got := runCLI(t, map[string]string{defaultConfigFile: config}, "-schema")
 
@@ -1780,6 +1792,52 @@ func TestHintIfSlow(t *testing.T) {
 				synctest.Wait()
 				assert.Equal(t, tt.want, strings.Contains(log.String(), "/drive/linkz.json"), log.String())
 			})
+		})
+	}
+}
+
+func TestUpdateUsesRunningServer(t *testing.T) {
+	h := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/access", r.URL.Path)
+		_, err := io.WriteString(w, `{"installation":{"kind":"homebrew"}}`)
+		assert.NoError(t, err)
+	})
+	srv := httptest.NewServer(server.DigestAuth("", "secret", slog.New(slog.DiscardHandler))(h))
+	defer srv.Close()
+	port := srv.Listener.Addr().(*net.TCPAddr).Port
+	for _, override := range []bool{false, true} {
+		args := []string{"-update", "-config", "{home}/server.toml"}
+		configPort := port
+		if override {
+			args = append(args, "-port", strconv.Itoa(port))
+			configPort = 1
+		}
+		got := runCLI(t, map[string]string{"server.toml": fmt.Sprintf("port = %d\nwrite_password = \"secret\"\nbindExtern = true\n", configPort)}, args...)
+		assert.Equal(t, 1, got.code)
+		assert.Contains(t, got.stderr, "brew update")
+		assert.NotContains(t, got.stderr, "secret")
+	}
+}
+
+func TestAllowRemoteUpdates(t *testing.T) {
+	for _, tc := range []struct {
+		name, config  string
+		want, invalid bool
+	}{
+		{"default", "", false, false},
+		{"enabled", "allow_remote_updates = true", true, false},
+		{"disabled", "allow_remote_updates = false", false, false},
+		{"invalid", "allow_remote_updates = 'yes'", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, err := parseCLI(t, map[string]string{defaultConfigFile: tc.config + "\n"})
+			if tc.invalid {
+				require.ErrorContains(t, err, "allow_remote_updates")
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, opts.allowRemoteUpdates)
+			assert.False(t, opts.bindExtern)
 		})
 	}
 }

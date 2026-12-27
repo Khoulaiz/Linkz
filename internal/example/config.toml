@@ -39,6 +39,15 @@
 # reach it. Turn this on only together with a password.
 # bindExtern = false
 
+# Allow anyone with write access to upgrade Linkz from a remote browser.
+# This includes anonymous writers if neither password is set. By default
+# only writers on localhost can upgrade. This does not change bindExtern.
+# allow_remote_updates = false
+
+# Require a separate admin password to start a browser or command-line
+# upgrade. Leave empty to keep the usual write and network access rules.
+# admin_password = ""
+
 # password protects everything, reading included, with HTTP Digest auth.
 # The browser asks for it with the user name "read". Leave it unset to let
 # anyone who reaches the server read the bookmarks.

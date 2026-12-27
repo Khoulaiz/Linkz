@@ -34,12 +34,15 @@
 	let upgrading = $state(false);
 	let upgraded = $state('');
 	let upgradeError = $state('');
+	let adminPassword = $state('');
+	const needsAdmin = $derived(!!installation?.adminChallenge);
 	let copyStatus = $state('');
 	let checkedAt = 0;
 	const available = $derived(!upgraded && latest && !development && isNewer(latest.tag, version));
 
 	$effect(() => {
 		if (open) void untrack(check);
+		else adminPassword = '';
 	});
 
 	async function check() {
@@ -93,11 +96,14 @@
 	});
 
 	async function upgrade() {
-		if (busy || upgrading || upgraded || !available || !latest) return;
+		if (busy || upgrading || upgraded || !available || !latest || (needsAdmin && !adminPassword))
+			return;
+		const password = needsAdmin ? adminPassword : '';
+		adminPassword = '';
 		upgrading = true;
 		upgradeError = '';
 		try {
-			upgraded = await upgradeLinkz(version, latest.tag);
+			upgraded = await upgradeLinkz(version, latest.tag, fetch, password);
 		} catch (e) {
 			upgradeError = e instanceof Error ? e.message : 'Upgrade failed.';
 		} finally {
@@ -181,8 +187,24 @@
 				{#if upgradeError}<p class="text-error-700-300" role="alert">{upgradeError}</p>{/if}
 				{#if available && !upgrading}
 					<div class="space-y-2 rounded-container bg-surface-200-800 p-4 text-sm">
+						{#if needsAdmin && (installation?.kind === 'homebrew' || (installation?.kind === 'standalone' && latest?.archive))}
+							<label class="label">
+								<span>Admin password</span>
+								<input
+									class="input"
+									type="password"
+									autocomplete="off"
+									bind:value={adminPassword}
+									required
+								/>
+							</label>
+						{/if}
 						{#if !installation}
-							<p>Log in to the server running Linkz and upgrade Linkz there.</p>
+							<p>
+								Log in to the server running Linkz. For a standalone installation, run
+								<code class="select-all">Linkz -update</code> there. For Homebrew, run
+								<code class="select-all">{brew}</code> there.
+							</p>
 						{:else if installation.kind === 'homebrew'}
 							<p>
 								This updates Homebrew on the server, then upgrades Linkz. The server may restart.
@@ -190,7 +212,10 @@
 							<button
 								type="button"
 								class="btn preset-filled-primary-500"
-								disabled={busy || !!error || window.top !== window.self}
+								disabled={busy ||
+									!!error ||
+									window.top !== window.self ||
+									(needsAdmin && !adminPassword)}
 								onclick={upgrade}
 							>
 								Upgrade with Homebrew
@@ -212,7 +237,10 @@
 								<button
 									type="button"
 									class="btn preset-filled-primary-500"
-									disabled={busy || !!error || window.top !== window.self}
+									disabled={busy ||
+										!!error ||
+										window.top !== window.self ||
+										(needsAdmin && !adminPassword)}
 									onclick={upgrade}
 								>
 									Upgrade to {latest.tag}

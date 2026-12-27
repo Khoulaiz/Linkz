@@ -143,11 +143,35 @@ When an update is available, the version shows **Update**. Checking for updates 
 
 For a Homebrew installation, click **Upgrade with Homebrew** to run `brew update` and then `brew upgrade --cask linkz` on the server. Linkz may briefly disconnect while it restarts. Once the dialog confirms the new version, click **Reload Linkz**. If you started Linkz manually, restart it yourself. You can also copy the command and run it in a terminal on the server.
 
-For a standalone installation, click **Upgrade to** followed by the version number. Linkz checks the latest stable release on GitHub, verifies the archive against GitHub’s SHA-256 digest and tests the new executable before replacing the running program. It restarts with the same arguments. Click **Reload Linkz** when the dialog confirms the new version. On macOS you may need to allow access to your online drive again.
+For a **standalone installation**, log in to the server over SSH as the user running Linkz and run:
+
+```sh
+Linkz -update
+```
+
+Leave the server running. The command connects locally using the port and any read or write credentials in your config file. If you started Linkz with a custom `-config` or `-port`, pass the same options to `Linkz -update`. If Linkz is up to date, it keeps running. Otherwise, the command waits for the restarted server to report the new version.
+
+You can also click **Upgrade to** followed by the version number in the browser. Both methods use the same updater. Linkz checks the latest stable release on GitHub, verifies the archive against GitHub’s SHA-256 digest and tests the new executable before replacing the running program. It restarts with the same arguments. Click **Reload Linkz** when the dialog confirms the new version. On macOS you may need to allow access to your online drive again.
 
 The server needs permission to write to the program folder. Windows keeps the previous executable in that folder as `.linkz-update-*.exe.previous`. You can remove it after verifying the upgrade. For a manual update of a standalone installation made with the [GitHub installer](#install-from-github), unpack the new archive and rerun the installer. Keep your existing config and bookmark files.
 
-Remote and read-only users can check for updates and read release notes. To use the upgrade controls, open Linkz via `localhost` on the server with write access. You can also log in to the server via SSH and upgrade Linkz there.
+#### Require an admin password for upgrades
+
+To require an extra password before installing an update, set `admin_password` in the server's [config file](#configuration). Use a strong, unique password. Leave it empty or omit it to keep the existing behavior.
+
+Writers enter this password in the update dialog for both standalone and Homebrew upgrades. `Linkz -update` prompts in an interactive terminal only when a newer release is available. Checking for updates never requires the admin password. The web settings cannot display or change it. This setting only applies to updates started through Linkz. It does not restrict direct use of Homebrew or manual installation. Use HTTPS for remote access, even on your intranet.
+
+#### Upgrade from another computer or phone
+
+By default, only writers using `localhost` can start an upgrade. To allow remote upgrades over your intranet or through [Pangolin](#mobile-access-over-https), add this line to the server's [config file](#configuration):
+
+```toml
+allow_remote_updates = true
+```
+
+Wait a few seconds for Linkz to reload the config, then refresh your browser and click the version number. Writers can now start a standalone or Homebrew upgrade remotely, subject to the [admin password](#require-an-admin-password-for-upgrades) if configured. **If no access or admin passwords are set, anyone who can reach Linkz can start an upgrade and restart the server.** Read-only users can still check for updates and read release notes.
+
+This setting leaves network access unchanged. If you use an HTTPS reverse proxy, preserve the public host and forward the original scheme with `X-Forwarded-Proto: https`.
 
 ### Bring your bookmarks
 
@@ -240,7 +264,9 @@ fi
 | `favicons` | Fetches the icons of the bookmarked sites (default `true`) |
 | `port` | Port of the web server (default `8888`) |
 | `bindExtern` | Listen on all network interfaces (default `false`, localhost only) |
+| `allow_remote_updates` | Allow writers to [upgrade from a remote browser](#upgrade-from-another-computer-or-phone) (default `false`, config file only) |
 | `password` | Asks for a password to read and change bookmarks (user `read`) |
+| `admin_password` | [Extra password for upgrades](#require-an-admin-password-for-upgrades) (optional, config file only) |
 | `write_password` | Asks for a password to change bookmarks (user `write`) |
 
 Linkz checks the config file every 5 seconds and restarts with the new settings when it changed. A config file with errors is ignored, and Linkz keeps running with the settings it has.
@@ -279,7 +305,7 @@ To show the icon of a site next to a bookmark, the Linkz server asks that site f
 
 Keep Linkz running on a computer on your network. To access it from a phone or tablet, use HTTPS even on your intranet.
 
-We recommend [Pangolin](https://pangolin.net). It offers a free plan, manages HTTPS certificates automatically and connects to your network through an outbound tunnel. Leave port 8888 closed on your router.
+I recommend [Pangolin](https://pangolin.net). It offers a free plan, manages HTTPS certificates automatically and connects to your network through an outbound tunnel. Leave port 8888 closed on your router.
 
 1. In Linkz, turn on **Allow access from other computers** (`bindExtern = true`) so Pangolin can reach Linkz at its local network address.
 2. Set up a [Pangolin site connector](https://docs.pangolin.net/manage/sites/install-newt) on your network. Add Linkz as a [public HTTP/HTTPS resource](https://docs.pangolin.net/manage/resources/understanding-resources) with a local target such as `http://my-server:8888`.

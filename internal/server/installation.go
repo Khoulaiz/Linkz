@@ -9,15 +9,25 @@ import (
 	"strings"
 )
 
-// installation describes the running server without exposing its filesystem path.
-type installation struct {
-	direct  func(context.Context, string) error
-	brew    string // Absolute path from the running cask, never supplied by the browser.
-	Kind    string `json:"kind"`
-	Archive string `json:"archive,omitempty"`
+// Updates controls who can request upgrades and how a standalone build restarts.
+type Updates struct {
+	AllowRemote   bool
+	AdminPassword string
+	Restart       func(string)
 }
 
-func detectInstallation(version string, restart func(string)) (installation, error) {
+// installation describes the running server without exposing its filesystem path.
+type installation struct {
+	admin          *upgradeAdmin
+	AdminChallenge string `json:"adminChallenge,omitempty"`
+	direct         func(context.Context, string) error
+	brew           string // Absolute path from the running cask, never supplied by the browser.
+	RemoteUpdates  bool   `json:"remoteUpdates,omitempty"`
+	Kind           string `json:"kind"`
+	Archive        string `json:"archive,omitempty"`
+}
+
+func detectInstallation(version string, updates *Updates) (installation, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return installation{Kind: "unknown"}, fmt.Errorf("locate Linkz: %w", err)
@@ -27,7 +37,12 @@ func detectInstallation(version string, restart func(string)) (installation, err
 		return installation{Kind: "unknown"}, fmt.Errorf("resolve Linkz: %w", err)
 	}
 	install := installationFor(exe, version, runtime.GOOS, runtime.GOARCH)
-	if install.Kind == "standalone" && restart != nil {
+	if updates == nil {
+		return install, nil
+	}
+	install.RemoteUpdates = updates.AllowRemote
+	install.admin = newUpgradeAdmin(updates.AdminPassword)
+	if restart := updates.Restart; install.Kind == "standalone" && restart != nil {
 		current, err := os.Stat(exe)
 		if err != nil {
 			return install, fmt.Errorf("stat Linkz: %w", err)

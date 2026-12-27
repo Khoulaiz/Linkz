@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -147,6 +148,100 @@ func TestStandaloneUpgradeLocalOnly(t *testing.T) {
 		w := httptest.NewRecorder()
 		h.ServeHTTP(w, r)
 		assert.Equal(t, tc.status, w.Code)
+	}
+	assert.Equal(t, 1, calls)
+}
+
+func TestRemoteUpgrade(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		change func(*http.Request)
+		want   int
+	}{
+		{"intranet", nil, http.StatusAccepted},
+		{"HTTPS proxy", func(r *http.Request) {
+			r.Host = "linkz.example.org"
+			r.Header.Set("Origin", "https://linkz.example.org")
+			r.Header.Set("X-Forwarded-Proto", "https")
+			r.Header.Set("X-Forwarded-For", "192.0.2.3")
+		}, http.StatusAccepted},
+		{"proxy rewrites host", func(r *http.Request) {
+			r.Header.Set("Origin", "https://linkz.example.org")
+			r.Header.Set("X-Forwarded-Proto", "https")
+			r.Header.Set("X-Forwarded-Host", "linkz.example.org")
+			r.Header.Set("Sec-Fetch-Site", "same-origin")
+		}, http.StatusAccepted},
+		{"read only", func(r *http.Request) { *r = *r.WithContext(context.WithValue(r.Context(), canWriteKey{}, false)) }, http.StatusForbidden},
+		{"wrong origin", func(r *http.Request) { r.Header.Set("Origin", "http://other:8888") }, http.StatusForbidden},
+		{"missing origin", func(r *http.Request) { r.Header.Del("Origin") }, http.StatusForbidden},
+		{"duplicate origin", func(r *http.Request) { r.Header.Add("Origin", "http://other:8888") }, http.StatusForbidden},
+		{"missing header", func(r *http.Request) { r.Header.Del("X-Linkz-Upgrade") }, http.StatusForbidden},
+		{"cross site", func(r *http.Request) { r.Header.Set("Sec-Fetch-Site", "cross-site") }, http.StatusForbidden},
+		{"wrong scheme", func(r *http.Request) { r.Header.Set("X-Forwarded-Proto", "https") }, http.StatusForbidden},
+		{"forwarded host alone", func(r *http.Request) {
+			r.Header.Set("Origin", "https://other")
+			r.Header.Set("X-Forwarded-Host", "other")
+			r.Header.Set("X-Forwarded-Proto", "https")
+		}, http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			called := false
+			h := upgradeHandler(installation{RemoteUpdates: true, direct: func(ctx context.Context, tag string) error {
+				called = true
+				assert.Equal(t, "v1.2.3", tag)
+				return nil
+			}}, discardLogger())
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://server:8888/upgrade", nil)
+			r.Header.Set("Origin", "http://server:8888")
+			r.Header.Set("X-Linkz-Upgrade", "1")
+			r.Header.Set("X-Linkz-Release", "v1.2.3")
+			if tc.change != nil {
+				tc.change(r)
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			assert.Equal(t, tc.want, w.Code)
+			assert.Equal(t, tc.want == http.StatusAccepted, called)
+		})
+	}
+}
+
+func TestUpgradeAdmin(t *testing.T) {
+	// Shared with the browser test to check UTF-8 and base64url encoding.
+	assert.Equal(t, "q1ke1v5KtEofNbfCP6ZvQgGcoav7KWZ_vuIIOIVB5NQ", adminProof([]byte("test-ä"), "example-challenge", "v1.2.3"))
+	assert.Nil(t, newUpgradeAdmin(""))
+	admin := newUpgradeAdmin("secret")
+	challenge := admin.challenge()
+	expired := makeNonce(admin.key, time.Now().Add(-2*NonceLifetime))
+	calls := 0
+	h := upgradeHandler(installation{RemoteUpdates: true, admin: admin, direct: func(context.Context, string) error {
+		calls++
+		return nil
+	}}, discardLogger())
+	for _, tc := range []struct {
+		name, nonce, password, tag string
+		want                       int
+	}{
+		{"missing", "", "", "", 403},
+		{"incorrect", challenge, "incorrect", "v1.2.3", 403},
+		{"expired", expired, "secret", "v1.2.3", 403},
+		{"different release", challenge, "secret", "v1.2.4", 403},
+		{"accepted", challenge, "secret", "v1.2.3", 202},
+		{"already consumed", challenge, "secret", "v1.2.3", 403},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "http://server:8888/upgrade", nil)
+			r.Header.Set("Origin", "http://server:8888")
+			r.Header.Set("X-Linkz-Upgrade", "1")
+			r.Header.Set("X-Linkz-Release", "v1.2.3")
+			if tc.nonce != "" {
+				r.Header.Set("X-Linkz-Challenge", tc.nonce)
+				r.Header.Set("X-Linkz-Proof", adminProof([]byte(tc.password), tc.nonce, tc.tag))
+			}
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, r)
+			assert.Equal(t, tc.want, w.Code)
+		})
 	}
 	assert.Equal(t, 1, calls)
 }

@@ -1,4 +1,6 @@
-import { loadAccess } from './linkz.ts';
+import { hmac } from '@noble/hashes/hmac.js';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { type Access, loadAccess } from './linkz.ts';
 
 export const releases = 'https://github.com/Khoulaiz/Linkz/releases';
 export const stableTag = /^v\d+\.\d+\.\d+$/;
@@ -6,6 +8,17 @@ export const stableTag = /^v\d+\.\d+\.\d+$/;
 export interface Release {
 	tag: string;
 	archive?: string;
+}
+
+/** A proxy can make remote requests look local. Require explicit permission away from localhost. */
+export function upgradeInstallation(access: Access | undefined, hostname: string) {
+	if (!access?.write) return;
+	if (
+		access.installation?.remoteUpdates ||
+		['localhost', '127.0.0.1', '[::1]'].includes(hostname)
+	) {
+		return access.installation;
+	}
 }
 
 /** Compare numeric release components, ignoring the commit shown after the version. */
@@ -49,11 +62,33 @@ export async function latestRelease(
 export async function upgradeLinkz(
 	version: string,
 	tag: string,
-	fetchFn: typeof fetch = fetch
+	fetchFn: typeof fetch = fetch,
+	adminPassword = ''
 ): Promise<string> {
+	const headers: Record<string, string> = { 'X-Linkz-Upgrade': '1', 'X-Linkz-Release': tag };
+	if (adminPassword) {
+		// The page may be older than the challenge. Get a fresh one only on submission.
+		const access = await loadAccess((url) =>
+			fetchFn(url, { cache: 'no-store', redirect: 'error' })
+		);
+		const challenge = access.installation?.adminChallenge;
+		if (!challenge) throw new Error('Upgrade permissions changed. Reload Linkz and try again.');
+		const utf8 = new TextEncoder();
+		const proof = hmac(
+			sha256,
+			utf8.encode(adminPassword),
+			utf8.encode(`Linkz upgrade\n${challenge}\n${tag}`)
+		);
+		headers['X-Linkz-Challenge'] = challenge;
+		headers['X-Linkz-Proof'] = btoa(String.fromCharCode(...proof))
+			.replaceAll('+', '-')
+			.replaceAll('/', '_')
+			.replace(/=+$/, '');
+	}
 	const response = await fetchFn('/upgrade', {
 		method: 'POST',
-		headers: { 'X-Linkz-Upgrade': '1', 'X-Linkz-Release': tag },
+		headers,
+		redirect: 'error',
 		signal: AbortSignal.timeout(16 * 60_000)
 	}).catch(() => undefined);
 	if (response && !response.ok) {

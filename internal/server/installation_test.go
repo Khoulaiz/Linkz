@@ -55,3 +55,22 @@ func TestInstallationOnlyForLocalWriters(t *testing.T) {
 		}
 	}
 }
+
+func TestRemoteInstallationAccess(t *testing.T) {
+	h := NewHandler(&fakeBookmarks{}, testUI, "dev", &Updates{AllowRemote: true, AdminPassword: "server-only-secret"}, discardLogger())
+	for _, write := range []bool{false, true} {
+		ctx := context.WithValue(t.Context(), canWriteKey{}, write)
+		r := httptest.NewRequestWithContext(ctx, http.MethodGet, "http://server:8888/access", nil)
+		r.Header.Set("X-Forwarded-Host", "linkz.example.org")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		assert.Equal(t, http.StatusOK, w.Code)
+		assert.NotContains(t, w.Body.String(), "server-only-secret")
+		if write {
+			assert.Contains(t, w.Body.String(), `"adminChallenge":"`)
+			assert.Contains(t, w.Body.String(), `"remoteUpdates":true`)
+		} else {
+			assert.NotContains(t, w.Body.String(), `"installation"`)
+		}
+	}
+}

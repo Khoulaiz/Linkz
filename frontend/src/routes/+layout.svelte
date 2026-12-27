@@ -4,6 +4,7 @@
 	import { AppBar, Toast } from '@skeletonlabs/skeleton-svelte';
 	import { onMount } from 'svelte';
 	import { page } from '$app/state';
+	import { upgradeInstallation } from '#lib/updates.ts';
 	import { countBookmarks, findFolder, folderTree, pinnedBookmarks } from '#lib/linkz.ts';
 	import { linkzData, loadOnce, toaster } from '#lib/data.svelte.ts';
 	import FolderTree from '#lib/components/FolderTree.svelte';
@@ -31,10 +32,7 @@
 	});
 
 	const file = $derived(linkzData.file);
-	// A reverse proxy can make a remote request look local to the server.
-	const localAccess = $derived(
-		['localhost', '127.0.0.1', '[::1]'].includes(page.url.hostname) ? linkzData.access : undefined
-	);
+	const installation = $derived(upgradeInstallation(linkzData.access, page.url.hostname));
 	const counts = $derived(file ? countBookmarks(file.bookmarks) : undefined);
 	const folders = $derived(file ? folderTree(file.bookmarks) : []);
 	// The folder shown by /ui/<id>; undefined on the root route.
@@ -85,11 +83,7 @@
 					<span class="flex max-md:flex-col md:items-center md:gap-2">
 						<h1 class="h4 max-md:leading-tight">Linkz</h1>
 						{#if linkzData.version}
-							<UpdateDialog
-								version={linkzData.version}
-								installation={localAccess?.installation}
-								bind:open={updatesOpen}
-							/>
+							<UpdateDialog version={linkzData.version} {installation} bind:open={updatesOpen} />
 						{/if}
 					</span>
 				</span>
@@ -131,7 +125,7 @@
 		{#if linkzData.upgradeRequired}
 			<div class="mb-4 card preset-tonal-warning p-4" role="alert">
 				This bookmark file is read-only.
-				{#if localAccess?.installation}
+				{#if installation}
 					Upgrade the Linkz server to make changes.
 				{:else}
 					To make changes, log in to the server running Linkz and upgrade Linkz there.

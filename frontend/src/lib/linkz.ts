@@ -207,6 +207,8 @@ export async function loadLinkz(fetchFn: typeof fetch = fetch): Promise<LinkzFil
 export interface Access {
 	installation?: {
 		kind: 'homebrew' | 'standalone' | 'development' | 'unknown';
+		remoteUpdates?: boolean;
+		adminChallenge?: string;
 		archive?: string;
 	};
 	writerVersion: number;

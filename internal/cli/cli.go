@@ -19,6 +19,7 @@ import (
 	"github.com/peterbourgon/ff/v4"
 	"github.com/peterbourgon/ff/v4/ffhelp"
 	"github.com/peterbourgon/ff/v4/fftoml"
+	"golang.org/x/term"
 
 	"linkz/frontend"
 	"linkz/internal/example"
@@ -60,9 +61,12 @@ type options struct {
 	// decrypt prints the linkz file, decrypted, instead of serving it.
 	decrypt bool
 	// showVersion prints the version instead of serving the linkz file.
-	showVersion bool
-	port        portValue
-	bindExtern  bool
+	showVersion        bool
+	update             bool
+	port               portValue
+	bindExtern         bool
+	allowRemoteUpdates bool
+	adminPassword      string
 	// password, if set, protects all endpoints with HTTP Digest auth. It is
 	// only settable from the config file, so it never shows up in ps.
 	password string
@@ -99,7 +103,7 @@ func FormatVersion(version, commit string) string {
 
 // Run executes the linkz CLI with the given arguments and output streams,
 // returning a process exit code; version is shown by -version and in the
-// help. Unless -version, -exampleLinkz, -exampleConfig, -schema or -decrypt is given, Run
+// help. Unless -update, -version, -exampleLinkz, -exampleConfig, -schema or -decrypt is given, Run
 // starts a web server and blocks until ctx is cancelled, then shuts the
 // server down gracefully. Logs are written to stderr.
 //
@@ -131,6 +135,14 @@ func run(ctx context.Context, version string, args []string, stdout, stderr io.W
 		}
 		fmt.Fprintf(stderr, "%s\nerror: %v\n", ffhelp.Command(cmd), err)
 		return 1
+	}
+
+	if opts.update {
+		if err := cmd.Run(ctx); err != nil {
+			fmt.Fprintf(stderr, "error: %v\n", err)
+			return 1
+		}
+		return 0
 	}
 
 	configPath, err := absPath(opts.configPath)
@@ -221,6 +233,7 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 
 	stdFS := flag.NewFlagSet("Linkz", flag.ContinueOnError)
 	stdFS.StringVar(&opts.configPath, "config", defaultConfigPath, "path to config file")
+	stdFS.BoolVar(&opts.update, "update", false, "update the running standalone Linkz server and restart it")
 	stdFS.BoolVar(&opts.showVersion, "version", false, "print the version and exit")
 	stdFS.BoolVar(&opts.showExample, "exampleLinkz", false, "print example linkz.json to stdout")
 	stdFS.BoolVar(&opts.showConfig, "exampleConfig", false, "print example config.toml to stdout")
@@ -235,6 +248,29 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 		Usage:     "Linkz [FLAGS] [<ARG>]",
 		Flags:     ff.NewFlagSetFrom("Linkz", stdFS),
 		Exec: func(ctx context.Context, posArgs []string) error {
+			if opts.update {
+				if opts.bindExternArg || opts.showVersion || opts.showExample || opts.showConfig || opts.showSchema || opts.decrypt || len(posArgs) != 0 {
+					return errors.New("-update only accepts -config and -port")
+				}
+				message, err := server.Update(ctx, uint16(opts.port), opts.password, opts.writePassword, func() ([]byte, error) {
+					if !term.IsTerminal(int(os.Stdin.Fd())) {
+						return nil, errors.New("admin password required, run Linkz -update in an interactive terminal")
+					}
+					if _, err := fmt.Fprint(stdout, "Admin password: "); err != nil {
+						return nil, fmt.Errorf("write password prompt: %w", err)
+					}
+					password, err := term.ReadPassword(int(os.Stdin.Fd()))
+					_, newlineErr := fmt.Fprintln(stdout)
+					return password, errors.Join(err, newlineErr)
+				})
+				if err != nil {
+					return fmt.Errorf("update Linkz: %w", err)
+				}
+				if _, err := fmt.Fprintln(stdout, message); err != nil {
+					return fmt.Errorf("write to stdout: %w", err)
+				}
+				return nil
+			}
 			if opts.showVersion {
 				if _, err := fmt.Fprintln(stdout, version); err != nil {
 					return fmt.Errorf("write to stdout: %w", err)
@@ -313,7 +349,7 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 			}
 			// Ends with ctx, when the server stops.
 			go bookmarks.Watch(ctx, opts.pollInterval, logger)
-			return serve(ctx, uint16(opts.port), opts.bindExtern, opts.password, opts.writePassword, opts.favicons, bookmarks, settings, version, logger)
+			return serve(ctx, opts, bookmarks, settings, version, logger)
 		},
 	}
 }
@@ -327,12 +363,12 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 // host names; with bindExtern it listens on all interfaces. A non-empty
 // password requires HTTP Digest auth for every request, a non-empty
 // writePassword for every change (see server.DigestAuth).
-func serve(ctx context.Context, port uint16, bindExtern bool, password, writePassword string, favicons bool, bookmarks *store, settings server.Settings, version string, logger *slog.Logger) error {
+func serve(ctx context.Context, opts *options, bookmarks *store, settings server.Settings, version string, logger *slog.Logger) error {
 	host := "localhost"
-	if bindExtern {
+	if opts.bindExtern {
 		host = ""
 	}
-	addr := net.JoinHostPort(host, fmt.Sprint(port))
+	addr := net.JoinHostPort(host, opts.port.String())
 	var lc net.ListenConfig
 	ln, err := lc.Listen(ctx, "tcp", addr)
 	if err != nil {
@@ -345,22 +381,27 @@ func serve(ctx context.Context, port uint16, bindExtern bool, password, writePas
 	mux := http.NewServeMux()
 	mux.Handle(server.SettingsPath, server.NewSettingsHandler(settings, logger))
 	var icons server.Favicons
-	if favicons {
+	if opts.favicons {
 		icons = favicon.New(logger)
 	}
 	mux.Handle(server.FaviconPath, server.NewFaviconHandler(bookmarks, icons, logger))
 	ctx, stop := context.WithCancel(ctx)
 	defer stop()
 	updated := make(chan string, 1)
-	mux.Handle("/", server.NewHandler(bookmarks, ui, version, func(path string) {
-		updated <- path
-		stop()
-	}, logger))
-	var handler http.Handler = mux
-	if password != "" || writePassword != "" {
-		handler = server.DigestAuth(password, writePassword, logger)(handler)
+	updates := &server.Updates{
+		AllowRemote:   opts.allowRemoteUpdates,
+		AdminPassword: opts.adminPassword,
+		Restart: func(path string) {
+			updated <- path
+			stop()
+		},
 	}
-	if !bindExtern {
+	mux.Handle("/", server.NewHandler(bookmarks, ui, version, updates, logger))
+	var handler http.Handler = mux
+	if opts.password != "" || opts.writePassword != "" {
+		handler = server.DigestAuth(opts.password, opts.writePassword, logger)(handler)
+	}
+	if !opts.bindExtern {
 		handler = server.LocalhostOnly(logger)(handler)
 	}
 	if err := server.Serve(ctx, ln, handler, logger); err != nil {
@@ -387,6 +428,9 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 			case "password":
 				opts.password = value
 				return nil
+			case "admin_password":
+				opts.adminPassword = value
+				return nil
 			case "write_password":
 				opts.writePassword = value
 				return nil
@@ -397,16 +441,20 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 				}
 				opts.pollInterval = d
 				return nil
-			case "favicons":
+			case "favicons", "allow_remote_updates":
 				if value != "true" && value != "false" {
-					return fmt.Errorf("%w: favicons = %q, want true or false", ErrInvalidConfigValue, value)
+					return fmt.Errorf("%w: %s = %q, want true or false", ErrInvalidConfigValue, name, value)
 				}
-				opts.favicons = value == "true"
+				if name == "favicons" {
+					opts.favicons = value == "true"
+				} else {
+					opts.allowRemoteUpdates = value == "true"
+				}
 				return nil
 			case "linkz_password":
 				opts.linkzPassword = value
 				return nil
-			case "exampleLinkz", "exampleConfig", "schema", "decrypt":
+			case "exampleLinkz", "exampleConfig", "schema", "decrypt", "update":
 				return fmt.Errorf("%w: %q", ErrUnsupportedConfigOption, name)
 			default:
 				return set(name, value)
