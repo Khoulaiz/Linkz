@@ -36,13 +36,26 @@ Linkz linkz.json
 
 Then open <http://localhost:8888/>. To start with your own bookmarks, see [Bring your bookmarks](#bring-your-bookmarks).
 
-### Other ways to install
+### Install from GitHub
 
-Download the archive for your system from the [releases page](https://github.com/Khoulaiz/Linkz/releases) and unpack it, or [build Linkz yourself](#building-from-source). There are builds for macOS, Linux, Windows and FreeBSD.
+Download the archive for your system from [GitHub Releases](https://github.com/Khoulaiz/Linkz/releases/latest) and unpack the whole archive. On macOS choose `Linkz_Darwin_arm64.tar.gz` for Apple silicon or `Linkz_Darwin_x86_64.tar.gz` for Intel.
 
-The macOS builds are not notarized by Apple. If macOS blocks the program, you can allow it in System Settings under Privacy & Security. Homebrew does this for you.
+Run the command for your platform in the unpacked folder as your regular user.
 
-Then start Linkz from the unpacked folder, as above, with `./Linkz` instead of `Linkz`.
+| Platform | Command | Installed program |
+| --- | --- | --- |
+| macOS | `sh install/macosx/install.sh` | `~/bin/Linkz` or `~/.local/bin/Linkz` |
+| Linux with systemd | `sh install/linux/install.sh` | `~/.local/bin/Linkz` |
+| FreeBSD | `sh install/freebsd/install.sh` | `~/bin/Linkz` |
+| Windows (PowerShell) | `powershell -ExecutionPolicy Bypass -File install\windows\install.ps1` | `%LOCALAPPDATA%\Programs\Linkz\Linkz.exe` |
+
+The installer copies the program, adds its directory to your PATH if needed, and [sets up automatic startup](#start-at-login). On Unix it updates your shell profile. On Windows it updates your user PATH. Open a new login shell or terminal to use the `Linkz` command. On macOS the installer prefers `~/bin` unless only `~/.local/bin` is already on your PATH.
+
+Only run installers from archives you trust. The macOS installer clears quarantine on the installed copy, and the Windows installer unblocks its copy. The macOS builds are not notarized.
+
+Existing settings and bookmarks stay in place. If this is your first install, set `linkz_file` in [the config file](#configuration) and rerun the installer. Then open <http://localhost:8888/>.
+
+To try Linkz without installing it, run `./Linkz` from the unpacked folder with a bookmarks file as shown above. You can also [build Linkz yourself](#building-from-source).
 
 ### Check for updates
 
@@ -130,11 +143,11 @@ The profiles only set where you start: all folders are still in the same file an
 
 ## Configuration
 
-Linkz reads `~/.config/linkz/config.toml`. Create it from the example, which explains every setting:
+Linkz reads `~/.config/linkz/config.toml`. If it doesn't exist, create it from the example, which explains every setting. Use `./Linkz` in place of `Linkz` if you run it directly from the unpacked folder.
 
 ```bash
 mkdir -p ~/.config/linkz
-./Linkz -exampleConfig > ~/.config/linkz/config.toml
+Linkz -exampleConfig > ~/.config/linkz/config.toml
 ```
 
 | Setting | Meaning |
@@ -182,7 +195,7 @@ To show the icon of a site next to a bookmark, the Linkz server asks that site f
 
 ## Start at login
 
-First set `linkz_file` in the [config file](#configuration). Each system has its own scripts in the `install` folder of the archive. Each `install` script takes the path to the program. Without a path, it uses the `Linkz` that Homebrew installed (macOS and Linux), or else the one it finds on your PATH, or else `~/bin/Linkz` (on Windows: the `Linkz.exe` in the unpacked archive). It prints which one it uses. Running it again replaces the earlier setup.
+The [GitHub installers](#install-from-github) set up automatic startup. To register an existing executable without copying it or changing your PATH, pass its path to the installer. Running it again replaces the earlier startup configuration. Linkz needs `linkz_file` in the [config file](#configuration) to start.
 
 ### macOS
 
@@ -194,7 +207,7 @@ If you installed Linkz with Homebrew, run:
 
 `brew info --cask linkz` shows this command too. `brew upgrade` restarts Linkz with the new version. `brew uninstall linkz` also removes the autostart.
 
-Otherwise, run the script from the archive or the repository:
+For an existing executable in `~/bin`, run the following command.
 
 ```bash
 ./install/macosx/install.sh ~/bin/Linkz
@@ -205,10 +218,12 @@ It adds a LaunchAgent. After you replace the program with a newer version, run `
 ### Linux (Ubuntu, Debian, Linux Mint)
 
 ```bash
-./install/linux/install.sh ~/bin/Linkz
+sh install/linux/install.sh
 ```
 
-It adds the systemd user service `linkz.service`, which starts when you log in. This works on every distribution with systemd. After you replace the program, run `./install/linux/restart.sh`. The log is `~/.local/state/linkz/linkz.log`. To remove it, run `./install/linux/uninstall.sh`.
+For a Homebrew installation, use the startup command printed by `brew info --cask linkz` instead.
+
+The installer adds the systemd user service `linkz.service`, which starts when you log in. This works on every distribution with systemd. After you replace the program, run `./install/linux/restart.sh`. The log is `~/.local/state/linkz/linkz.log`. To remove it, run `./install/linux/uninstall.sh`.
 
 To start Linkz when the computer boots, before anyone logs in (for example on a server), run this once:
 
@@ -219,7 +234,7 @@ sudo loginctl enable-linger "$USER"
 ### FreeBSD
 
 ```bash
-./install/freebsd/install.sh ~/bin/Linkz
+sh install/freebsd/install.sh
 ```
 
 It adds an `@reboot` line to your crontab, so Linkz starts when the computer boots. `daemon(8)` runs it in the background and restarts it when it stops. After you replace the program, run `./install/freebsd/restart.sh`. The log is `~/.local/state/linkz/linkz.log`. To remove it, run `./install/freebsd/uninstall.sh`.
