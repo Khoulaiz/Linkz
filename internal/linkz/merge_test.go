@@ -126,6 +126,15 @@ func TestMerge(t *testing.T) {
 	}
 }
 
+func TestMergeOneSidedEditWithoutTimestampChange(t *testing.T) {
+	base := file(link("a", 1))
+	edited := file(link("a", 1))
+	edited.Bookmarks[0].URL = "https://z"
+
+	assert.Equal(t, edited, Merge(base, base, edited))
+	assert.Equal(t, edited, Merge(base, edited, base))
+}
+
 func TestMergeSameTimePicksTheSameOnBothSides(t *testing.T) {
 	one := file(titled(link("a", 1), "one"))
 	two := file(titled(link("a", 1), "two"))

@@ -13,8 +13,9 @@ import (
 // Merge changes none of them.
 //
 // Bookmarks are matched by GUID:
-//   - In both copies, the one with the newer UpdatedAt wins, together with
-//     where it is. Equal times pick the same copy on every computer.
+//   - In both copies, keep the change if only one side differs from base.
+//     For competing edits or moves, the newer UpdatedAt wins. Equal times
+//     pick the same copy on every computer.
 //   - New in one copy: kept.
 //   - Missing in one copy and unchanged since base in the other: deleted,
 //     so it goes. If the other copy changed it, it stays; a deleted bookmark
@@ -29,7 +30,7 @@ func Merge(base, ours, theirs *File) *File {
 	for g, tn := range t.nodes {
 		on, ok := o.nodes[g]
 		switch {
-		case ok && wins(on, tn):
+		case ok && wins(b, on, tn):
 			picks[g] = on
 		case ok || !unchanged(b, tn):
 			picks[g] = tn
@@ -126,9 +127,14 @@ func unchanged(base flatTree, n node) bool {
 	return ok && bytes.Equal(bn.key, n.key)
 }
 
-// wins reports whether ours replaces theirs: it is newer or, at the same
-// time, sorts first, so every computer picks the same one.
-func wins(ours, theirs node) bool {
+// wins reports whether ours replaces theirs. A manual edit may leave UpdatedAt alone.
+func wins(base flatTree, ours, theirs node) bool {
+	if unchanged(base, ours) {
+		return false
+	}
+	if unchanged(base, theirs) {
+		return true
+	}
 	if c := stamp(ours.b).Compare(stamp(theirs.b)); c != 0 {
 		return c > 0
 	}
