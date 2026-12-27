@@ -76,7 +76,7 @@ func (f *fakeBookmarks) Pin(guid string, pinned bool) ([]byte, error) {
 	return fmt.Appendf(nil, `{"pinned":%t}`, pinned), nil
 }
 
-func (f *fakeBookmarks) Edit(guid, title, notes string, url *string, tags []string, expireDate *string, defaultExpireDays *int) ([]byte, error) {
+func (f *fakeBookmarks) Edit(guid string, edit BookmarkEdit) ([]byte, error) {
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -84,7 +84,7 @@ func (f *fakeBookmarks) Edit(guid, title, notes string, url *string, tags []stri
 		return nil, linkz.ErrBookmarkNotFound
 	}
 	b := linkz.Bookmark{URL: "https://old.example"}
-	if err := b.Edit(title, notes, url, tags, expireDate, defaultExpireDays, time.Now()); err != nil {
+	if err := b.Edit(edit.Title, edit.Notes, edit.URL, edit.Tags, edit.ExpireDate, edit.DefaultExpireDays, time.Now()); err != nil {
 		return nil, err
 	}
 	return json.Marshal(struct {

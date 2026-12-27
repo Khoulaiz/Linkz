@@ -612,10 +612,15 @@ describe('editBookmark', () => {
 		};
 
 		await expect(
-			editBookmark('f', { title: 'T', notes: 'N' }, fetchFn as typeof fetch)
+			editBookmark(
+				'f',
+				{ title: 'Old', children: [{ guid: 'child' }] },
+				{ title: 'T', notes: 'N' },
+				fetchFn as typeof fetch
+			)
 		).resolves.toEqual(file);
 		expect(new URL(request!.url).pathname).toBe('/bookmarks/f/edit');
-		expect(await request?.json()).toEqual({ title: 'T', notes: 'N' });
+		expect(await request?.json()).toEqual({ original: { title: 'Old' }, title: 'T', notes: 'N' });
 	});
 
 	it('posts the URL if given', async () => {
@@ -625,8 +630,14 @@ describe('editBookmark', () => {
 			return Response.json({ bookmarks: [] });
 		};
 
-		await editBookmark('b', { title: 'T', notes: '', url: 'https://x' }, fetchFn as typeof fetch);
-		expect(body).toEqual({ title: 'T', notes: '', url: 'https://x' });
+		const original = { url: 'https://old', tags: ['one'], updated_at: '2026-01-02T00:00:00Z' };
+		await editBookmark(
+			'b',
+			original,
+			{ title: 'T', notes: '', url: 'https://x' },
+			fetchFn as typeof fetch
+		);
+		expect(body).toEqual({ original, title: 'T', notes: '', url: 'https://x' });
 	});
 });
 

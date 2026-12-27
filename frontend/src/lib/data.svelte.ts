@@ -186,7 +186,7 @@ class Editing {
 		this.notice = notice;
 		this.draft = undefined;
 		this.parent = undefined;
-		this.bookmark = bookmark;
+		this.bookmark = { ...bookmark, tags: bookmark.tags?.slice() };
 	}
 
 	/** draft fills in the new link, e.g. from a dropped link or /ui/new. */

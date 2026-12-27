@@ -11,6 +11,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 
@@ -323,11 +324,7 @@ func (s *store) Poll(logger *slog.Logger) {
 	var wrote bool
 	var writeErr error
 	if err == nil {
-		var data []byte
-		if data, err = jsonv2.Marshal(merged); err == nil && !bytes.Equal(data, s.data) {
-			writeErr = s.write(lock, merged)
-			wrote = writeErr == nil
-		}
+		wrote, writeErr = s.writeMerged(lock, merged)
 	}
 	lock.release(&writeErr)
 	s.mu.Unlock()
@@ -371,7 +368,7 @@ func (s *store) HasURL(url string) bool {
 // See change for when nothing changes.
 func (s *store) AddTag(guid, tag string) ([]string, error) {
 	var tags []string
-	err := s.change(func(f *linkz.File) error {
+	err := s.change(nil, func(f *linkz.File) error {
 		b := f.Find(guid)
 		if b == nil {
 			return fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, guid)
@@ -389,7 +386,7 @@ func (s *store) AddTag(guid, tag string) ([]string, error) {
 // rewrites the linkz file and returns it as JSON. See change for when
 // nothing changes.
 func (s *store) Move(guid, folder string) ([]byte, error) {
-	err := s.change(func(f *linkz.File) error {
+	err := s.change(nil, func(f *linkz.File) error {
 		return f.Move(guid, folder, s.now().UTC().Truncate(time.Millisecond))
 	})
 	if err != nil {
@@ -401,7 +398,7 @@ func (s *store) Move(guid, folder string) ([]byte, error) {
 // Pin sets whether the bookmark with guid is pinned, rewrites the linkz file
 // and returns it as JSON. Nothing is written if it does not change.
 func (s *store) Pin(guid string, pinned bool) ([]byte, error) {
-	err := s.change(func(f *linkz.File) error {
+	err := s.change(nil, func(f *linkz.File) error {
 		b := f.Find(guid)
 		if b == nil {
 			return fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, guid)
@@ -419,7 +416,7 @@ func (s *store) Pin(guid string, pinned bool) ([]byte, error) {
 // for none) to the folder with guid parent, or to the top level if parent is "", rewrites the linkz file
 // and returns it as JSON.
 func (s *store) AddFolder(parent, title, notes string, defaultExpireDays int) ([]byte, error) {
-	err := s.change(func(f *linkz.File) error {
+	err := s.change(nil, func(f *linkz.File) error {
 		_, err := f.AddFolder(parent, title, notes, defaultExpireDays, s.now().UTC().Truncate(time.Millisecond))
 		return err
 	})
@@ -433,7 +430,7 @@ func (s *store) AddFolder(parent, title, notes string, defaultExpireDays int) ([
 // none) to the folder with guid parent, or to the top level if parent is "", rewrites the linkz file and
 // returns it as JSON.
 func (s *store) AddLink(parent, title, url, notes string, tags []string, expireDate string) ([]byte, error) {
-	err := s.change(func(f *linkz.File) error {
+	err := s.change(nil, func(f *linkz.File) error {
 		_, err := f.AddLink(parent, title, url, notes, tags, expireDate, s.now().UTC().Truncate(time.Millisecond))
 		return err
 	})
@@ -446,7 +443,7 @@ func (s *store) AddLink(parent, title, url, notes string, tags []string, expireD
 // Delete removes the bookmark with guid, a folder with all it holds,
 // rewrites the linkz file and returns it as JSON.
 func (s *store) Delete(guid string) ([]byte, error) {
-	if err := s.change(func(f *linkz.File) error { return f.Delete(guid) }); err != nil {
+	if err := s.change(nil, func(f *linkz.File) error { return f.Delete(guid) }); err != nil {
 		return nil, err
 	}
 	return s.JSON(), nil
@@ -455,13 +452,18 @@ func (s *store) Delete(guid string) ([]byte, error) {
 // Edit sets the title, notes and, unless nil, the URL, the tags, the
 // expireDate and the defaultExpireDays of the bookmark with guid, rewrites the
 // linkz file and returns it as JSON. See change for when nothing changes.
-func (s *store) Edit(guid, title, notes string, url *string, tags []string, expireDate *string, defaultExpireDays *int) ([]byte, error) {
-	err := s.change(func(f *linkz.File) error {
+func (s *store) Edit(guid string, edit server.BookmarkEdit) ([]byte, error) {
+	if edit.Original != nil {
+		original := *edit.Original
+		original.GUID = guid
+		edit.Original = &original
+	}
+	err := s.change(edit.Original, func(f *linkz.File) error {
 		b := f.Find(guid)
 		if b == nil {
 			return fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, guid)
 		}
-		return b.Edit(title, notes, url, tags, expireDate, defaultExpireDays, s.now().UTC().Truncate(time.Millisecond))
+		return b.Edit(edit.Title, edit.Notes, edit.URL, edit.Tags, edit.ExpireDate, edit.DefaultExpireDays, s.now().UTC().Truncate(time.Millisecond))
 	})
 	if err != nil {
 		return nil, err
@@ -469,13 +471,31 @@ func (s *store) Edit(guid, title, notes string, url *string, tags []string, expi
 	return s.JSON(), nil
 }
 
-// change applies fn to a copy of the linkz file and saves it. Nothing changes
-// if fn fails, if the file cannot be written, or if it was changed on disk
-// since it was read (ErrLinkzFileChanged), so no edit is lost.
-func (s *store) change(fn func(f *linkz.File) error) error {
+// checkOriginal compares editable fields because timestamps may be missing or unchanged.
+func checkOriginal(f *linkz.File, original *linkz.Bookmark) error {
+	if original == nil {
+		return nil
+	}
+	b := f.Find(original.GUID)
+	if b == nil {
+		return fmt.Errorf("%w: %s", linkz.ErrBookmarkNotFound, original.GUID)
+	}
+	if b.Title != original.Title || b.Notes != original.Notes || b.URL != original.URL ||
+		!slices.Equal(b.Tags, original.Tags) || b.ExpireDate != original.ExpireDate ||
+		b.DefaultExpireDays != original.DefaultExpireDays || !b.UpdatedAt.Equal(original.UpdatedAt) {
+		return fmt.Errorf("%w: this bookmark changed. Copy your edits, then reopen it to review the latest version", server.ErrConflict)
+	}
+	return nil
+}
+
+// change applies fn to a copy and saves it if the original bookmark still matches.
+func (s *store) change(original *linkz.Bookmark, fn func(f *linkz.File) error) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if err := checkOriginal(s.loaded.File, original); err != nil {
+		return err
+	}
 	var f linkz.File
 	if err := jsonv2.Unmarshal(s.data, &f); err != nil {
 		return fmt.Errorf("copy linkz file: %w", err)
@@ -483,18 +503,19 @@ func (s *store) change(fn func(f *linkz.File) error) error {
 	if err := fn(&f); err != nil {
 		return err
 	}
-	return s.save(&f)
+	return s.save(&f, original)
 }
 
 // save writes f as the linkz file, makes it the served one and sends
 // server.EventReload, so other open pages show it too. It does nothing if f
 // equals the served file. Callers hold mu.
-func (s *store) save(f *linkz.File) (err error) {
+func (s *store) save(f *linkz.File, original *linkz.Bookmark) (err error) {
 	data, err := jsonv2.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("encode linkz file: %w", err)
 	}
-	if bytes.Equal(data, s.data) {
+	unchanged := bytes.Equal(data, s.data)
+	if original == nil && unchanged {
 		return nil // e.g. a move into the folder the bookmark is in
 	}
 	lock := lockLinkzFile(s.loaded.Path)
@@ -510,9 +531,18 @@ func (s *store) save(f *linkz.File) (err error) {
 	merged := sha256.Sum256(disk) != s.loaded.digest
 	if merged {
 		// Changed on disk, e.g. by another computer sharing the file.
+		base, before := s.base, s.loaded.File
 		if _, f, err = s.merge(lock, f); err != nil {
 			return fmt.Errorf("%w: %w", ErrLinkzFileChanged, err)
 		}
+		if err := checkOriginal(s.loaded.File, original); err != nil {
+			// Preserve unrelated local changes just as Poll would, without the draft.
+			_, writeErr := s.writeMerged(lock, linkz.Merge(base, before, s.loaded.File))
+			s.send(server.Event{Type: server.EventReload})
+			return errors.Join(err, writeErr)
+		}
+	} else if unchanged {
+		return nil
 	}
 	err = s.write(lock, f)
 	// After a merge the bookmarks from the disk are served even if err is set.
@@ -520,6 +550,19 @@ func (s *store) save(f *linkz.File) (err error) {
 		s.send(server.Event{Type: server.EventReload})
 	}
 	return err
+}
+
+// writeMerged writes only when merging added something to the disk copy.
+func (s *store) writeMerged(lock linkzLock, merged *linkz.File) (bool, error) {
+	data, err := jsonv2.Marshal(merged)
+	if err != nil {
+		return false, fmt.Errorf("encode merged linkz file: %w", err)
+	}
+	if bytes.Equal(data, s.data) {
+		return false, nil
+	}
+	err = s.write(lock, merged)
+	return err == nil, err
 }
 
 // merge reads the linkz file from disk, serves it from now on and returns it

@@ -128,7 +128,8 @@
 					type="button"
 					class="btn preset-tonal"
 					disabled={busy}
-					onclick={(e) => decide(e, () => editBookmark(guid, { title, notes, expireDate: date }))}
+					onclick={(e) =>
+						decide(e, () => editBookmark(guid, current, { title, notes, expireDate: date }))}
 				>
 					{date ? `Keep until ${localDay(date)}` : 'Keep forever'}
 				</button>

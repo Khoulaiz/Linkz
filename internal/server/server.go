@@ -59,6 +59,17 @@ const (
 	EventWarning = "warning"
 )
 
+// BookmarkEdit includes the original fields when the client checks for stale edits.
+type BookmarkEdit struct {
+	Title             string          `json:"title"`
+	Notes             string          `json:"notes"`
+	URL               *string         `json:"url"`
+	Tags              []string        `json:"tags"`
+	ExpireDate        *string         `json:"expireDate"`
+	DefaultExpireDays *int            `json:"defaultExpireDays"`
+	Original          *linkz.Bookmark `json:"original"`
+}
+
 // Bookmarks is the linkz file the handler serves and changes.
 type Bookmarks interface {
 	// Subscribe returns the events for the frontend until cancel is called.
@@ -78,7 +89,7 @@ type Bookmarks interface {
 	// Edit sets the title, notes and, unless nil, the URL, the tags, the
 	// expireDate and the defaultExpireDays of the bookmark with guid, saves
 	// the file and returns it as JSON. See linkz.Bookmark.Edit for the errors.
-	Edit(guid, title, notes string, url *string, tags []string, expireDate *string, defaultExpireDays *int) ([]byte, error)
+	Edit(guid string, edit BookmarkEdit) ([]byte, error)
 	// AddFolder adds an empty folder to the folder with guid parent, or to
 	// the top level if parent is "", saves the file and returns it as JSON.
 	// See linkz.File.AddFolder for the errors.
@@ -213,19 +224,13 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, logger *slog.Logg
 	// "expireDate": "2027-01-31", "defaultExpireDays": 30}, and all but the
 	// first two if they are there, and responds with the changed linkz file,
 	// like GET /data. An empty expireDate and 0 defaultExpireDays clear them.
+	// If original is supplied, changes since opening the editor return 409.
 	mux.HandleFunc("POST /bookmarks/{guid}/edit", func(w http.ResponseWriter, r *http.Request) {
-		var body struct {
-			Title             string   `json:"title"`
-			Notes             string   `json:"notes"`
-			URL               *string  `json:"url"`
-			Tags              []string `json:"tags"`
-			ExpireDate        *string  `json:"expireDate"`
-			DefaultExpireDays *int     `json:"defaultExpireDays"`
-		}
+		var body BookmarkEdit
 		if !readJSON(w, r, &body, logger) {
 			return
 		}
-		data, err := bookmarks.Edit(r.PathValue("guid"), body.Title, body.Notes, body.URL, body.Tags, body.ExpireDate, body.DefaultExpireDays)
+		data, err := bookmarks.Edit(r.PathValue("guid"), body)
 		writeFile(w, r, data, err, logger)
 	})
 
@@ -289,7 +294,11 @@ func readJSON(w http.ResponseWriter, r *http.Request, v any, logger *slog.Logger
 		writeJSON(w, http.StatusUnsupportedMediaType, map[string]string{"error": "content type must be application/json"}, logger)
 		return false
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxBodySize)).Decode(v); err != nil {
+	limit := int64(maxBodySize)
+	if _, ok := v.(*BookmarkEdit); ok {
+		limit *= 2 // room for the original fields as well as the draft
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, limit)).Decode(v); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid JSON body"}, logger)
 		return false
 	}

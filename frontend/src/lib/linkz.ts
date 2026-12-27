@@ -284,6 +284,7 @@ export function pinBookmark(
  */
 export function editBookmark(
 	guid: string,
+	original: Bookmark,
 	fields: {
 		title: string;
 		notes: string;
@@ -294,7 +295,16 @@ export function editBookmark(
 	},
 	fetchFn: typeof fetch = fetch
 ): Promise<LinkzFile> {
-	return post<LinkzFile>(bookmarkPath(guid, 'edit'), fields, fetchFn);
+	// Only send the fields checked by the server, never a folder's descendants.
+	const { title, notes, url, tags, expireDate, defaultExpireDays, updated_at } = original;
+	return post<LinkzFile>(
+		bookmarkPath(guid, 'edit'),
+		{
+			...fields,
+			original: { title, notes, url, tags, expireDate, defaultExpireDays, updated_at }
+		},
+		fetchFn
+	);
 }
 
 /**

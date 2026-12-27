@@ -22,6 +22,7 @@
 		maxExpireDays,
 		moveBookmark,
 		parentGuid,
+		type Bookmark,
 		type LinkzFile
 	} from '#lib/linkz.ts';
 	import ExpireField from './ExpireField.svelte';
@@ -63,10 +64,12 @@
 	/** confirming asks before deleting a folder that is not empty. */
 	let confirming = $state(false);
 	let titleInput = $state<HTMLInputElement>();
+	let savedBeforeMove: Bookmark | undefined;
 
 	// Start from the bookmark's current text each time the dialog opens.
 	$effect.pre(() => {
 		if (!open) return;
+		savedBeforeMove = undefined;
 		title = bookmark?.title ?? editing.draft?.title ?? '';
 		url = bookmark?.url ?? editing.draft?.url ?? '';
 		notes = bookmark?.notes ?? editing.draft?.notes ?? '';
@@ -119,6 +122,7 @@
 					: addLink(location, { title, url, notes, tags, expireDate })
 			);
 		} else if (bookmark?.guid) {
+			const original = savedBeforeMove ?? bookmark;
 			const guid = bookmark.guid;
 			// Folders keep their tags and expireDate: the dialog does not show them.
 			const fields = folder
@@ -126,9 +130,10 @@
 				: { title, notes, tags, expireDate };
 			const to = location;
 			void run(async () => {
-				const file = await editBookmark(guid, showUrl ? { ...fields, url } : fields);
+				const file = await editBookmark(guid, original, showUrl ? { ...fields, url } : fields);
 				if (folder || from === undefined || to === from) return file;
 				linkzData.file = file; // keeps the edit if the move fails
+				savedBeforeMove = findBookmark(file.bookmarks, guid);
 				return moveBookmark(guid, to);
 			});
 		}

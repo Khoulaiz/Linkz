@@ -13,6 +13,7 @@ import (
 	"maps"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -1325,6 +1326,48 @@ func TestStoreMoveToSameFolderDoesNotWrite(t *testing.T) {
 	assert.True(t, info.ModTime().Equal(old), "the file is not rewritten")
 }
 
+func TestEditRejectsStaleDraft(t *testing.T) {
+	for _, source := range []string{"another tab", "another process"} {
+		t.Run(source, func(t *testing.T) {
+			s, path := newTestStore(t, t.TempDir())
+			writer := s
+			if source == "another process" {
+				loaded, err := loadLinkzFile(path, "")
+				require.NoError(t, err)
+				writer, err = newStore(loaded, "")
+				require.NoError(t, err)
+			}
+			_, err := writer.AddTag(testGUID, "new")
+			require.NoError(t, err)
+			before := mustReadFile(t, path)
+			body := `{"original":{"url":"https://a.example","tags":["a"]},"title":"draft","tags":["a"]}`
+			req := httptest.NewRequest(http.MethodPost, "/bookmarks/"+testGUID+"/edit", strings.NewReader(body))
+			req.Header.Set("Content-Type", "application/json")
+			rec := httptest.NewRecorder()
+			server.NewHandler(s, os.DirFS(t.TempDir()), testVersion, slog.New(slog.DiscardHandler)).ServeHTTP(rec, req)
+			assert.Equal(t, http.StatusConflict, rec.Code)
+			assert.Contains(t, rec.Body.String(), "reopen")
+			assert.Equal(t, before, mustReadFile(t, path))
+			assert.Contains(t, string(s.JSON()), `"tags":["a","new"]`)
+		})
+	}
+}
+
+func TestStaleEditKeepsUnrelatedChanges(t *testing.T) {
+	s, path := newTestStore(t, t.TempDir())
+	original := s.loaded.File.Find(testGUID)
+	_, err := s.AddLink("", "mine", "https://mine.example", "", nil, "")
+	require.NoError(t, err)
+	// A synced copy changes the URL without updating the timestamp.
+	require.NoError(t, os.WriteFile(path, []byte(linkzJSON("external")), 0o600))
+	_, err = s.Edit(testGUID, server.BookmarkEdit{Original: original, Title: "draft"})
+	require.ErrorIs(t, err, server.ErrConflict)
+	got, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+	assert.True(t, got.File.HasURL("https://mine.example"))
+	assert.Equal(t, "external", got.File.Find(testGUID).Title)
+}
+
 func TestStoreEdit(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "linkz.json")
 	content := `{"bookmarks":[{"guid":"` + testGUID + `","title":"Old","notes":"old","children":[]}]}`
@@ -1334,7 +1377,7 @@ func TestStoreEdit(t *testing.T) {
 	s, err := newStore(loaded, "")
 	require.NoError(t, err)
 
-	data, err := s.Edit(testGUID, "New title", "line 1\nline 2", nil, nil, nil, nil)
+	data, err := s.Edit(testGUID, server.BookmarkEdit{Title: "New title", Notes: "line 1\nline 2", Original: &linkz.Bookmark{Title: "Old", Notes: "old"}})
 
 	require.NoError(t, err)
 	assert.Contains(t, string(data), `"title":"New title"`)
@@ -1346,11 +1389,11 @@ func TestStoreEdit(t *testing.T) {
 	assert.False(t, b.UpdatedAt.IsZero())
 	assert.True(t, b.IsFolder(), "the empty folder stays a folder")
 
-	_, err = s.Edit("nope", "x", "", nil, nil, nil, nil)
+	_, err = s.Edit("nope", server.BookmarkEdit{Title: "x"})
 	require.ErrorIs(t, err, linkz.ErrBookmarkNotFound)
 
 	link := "not a url"
-	_, err = s.Edit(testGUID, "x", "", &link, nil, nil, nil)
+	_, err = s.Edit(testGUID, server.BookmarkEdit{Title: "x", URL: &link})
 	require.ErrorIs(t, err, linkz.ErrInvalidURL)
 	assert.Contains(t, string(s.JSON()), `"title":"New title"`, "a failed edit changes nothing")
 }
