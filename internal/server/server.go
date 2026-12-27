@@ -287,6 +287,9 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, logger *slog.Logg
 		writeFile(w, r, data, err, logger)
 	})
 
+	// GET / redirects directly to the UI.
+	mux.Handle("GET /{$}", http.RedirectHandler(UIPath+"/", http.StatusTemporaryRedirect))
+
 	// GET /ui/ serves the frontend files, and UIFallback for client-side
 	// routes; GET /ui redirects to /ui/.
 	mux.Handle("GET "+UIPath+"/", http.StripPrefix(UIPath, uiHandler(ui)))

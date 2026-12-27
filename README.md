@@ -34,7 +34,7 @@ Linkz -exampleLinkz > linkz.json
 Linkz linkz.json
 ```
 
-Then open <http://localhost:8888/ui/>. To start with your own bookmarks, see [Bring your bookmarks](#bring-your-bookmarks).
+Then open <http://localhost:8888/>. To start with your own bookmarks, see [Bring your bookmarks](#bring-your-bookmarks).
 
 ### Other ways to install
 
