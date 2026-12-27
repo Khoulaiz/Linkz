@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
-	import { onMount } from 'svelte';
+	import { onMount, untrack } from 'svelte';
 	import { load, store } from '#lib/appearance.ts';
 	import { isNewer, latestRelease, releases, stableTag, type Release } from '#lib/updates.ts';
 	import type { Access } from '#lib/linkz.ts';
@@ -15,7 +15,7 @@
 		open: boolean;
 	} = $props();
 
-	const brew = 'brew upgrade --cask linkz';
+	const brew = 'brew update && brew upgrade --cask linkz';
 	const autoKey = 'linkz-update-checks';
 	const lastKey = 'linkz-last-update-check';
 	const day = 86400000;
@@ -27,6 +27,10 @@
 	let copyStatus = $state('');
 	let checkedAt = 0;
 	const available = $derived(latest && !development && isNewer(latest.tag, version));
+
+	$effect(() => {
+		if (open) void untrack(check);
+	});
 
 	async function check() {
 		if (busy) return;
@@ -141,7 +145,7 @@
 					<div class="space-y-2 rounded-container bg-surface-200-800 p-4 text-sm">
 						<p>Log in to the server running Linkz to upgrade it.</p>
 						{#if installation.kind === 'homebrew'}
-							<p>Run this Homebrew command in a terminal on that server.</p>
+							<p>In a terminal on that server, update Homebrew first, then upgrade Linkz.</p>
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<code class="select-all">{brew}</code>
 								<button type="button" class="btn preset-tonal btn-sm" onclick={copy}>
@@ -201,7 +205,7 @@
 						disabled={busy}
 						onclick={check}
 					>
-						{busy ? 'Checking…' : 'Check for updates'}
+						{busy ? 'Checking…' : 'Check again'}
 					</button>
 				</footer>
 			</Dialog.Content>

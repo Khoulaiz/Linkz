@@ -25,7 +25,7 @@ Linkz keeps them in a single file that belongs to you. Every computer runs its o
 brew install --cask khoulaiz/tap/linkz
 ```
 
-Update it with `brew upgrade --cask linkz`. `brew info --cask linkz` shows how to [start Linkz at login](#start-at-login).
+Update Homebrew first, then upgrade Linkz with `brew update && brew upgrade --cask linkz`. `brew info --cask linkz` shows how to [start Linkz at login](#start-at-login).
 
 Try it with the example bookmarks file:
 
@@ -46,7 +46,7 @@ Then start Linkz from the unpacked folder, as above, with `./Linkz` instead of `
 
 ### Check for updates
 
-Open Linkz on the computer running the server and click the version beside **Linkz**. You need write access. Choose **Check for updates** to check GitHub for the latest stable release. You can also enable daily checks in this browser. They are off by default, share the last check across tabs, and run only while Linkz is open. Checks send no bookmark data to GitHub.
+Open Linkz on the computer running the server and click the version beside **Linkz**. You need write access. Each time you open the dialog, Linkz checks GitHub for the latest stable release. You can also enable daily checks in this browser. They are off by default, share the last check across tabs, and run only while Linkz is open. Checks send no bookmark data to GitHub.
 
 When an update is available, the version shows **Update**. For Homebrew, run the command in a terminal on the computer running the Linkz server. For a standalone installation, download the matching archive, stop Linkz, replace the executable and restart it. Reload the page after upgrading. Linkz never installs updates itself.
 
