@@ -126,6 +126,25 @@ func TestMerge(t *testing.T) {
 	}
 }
 
+func TestMergeFolderCycleBothDirections(t *testing.T) {
+	base := file(folder("x", 0), folder("y", 0), folder("z", 0))
+	for _, tc := range []struct {
+		name    string
+		x, y, z int
+		want    string
+	}{
+		{"oldest move", 3, 1, 2, "y(x(z()))"},
+		{"equal times use lowest GUID", 2, 2, 2, "x(z(y()))"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ours := file(folder("z", 0, folder("y", tc.y, folder("x", tc.x))))
+			theirs := file(folder("x", 0, folder("z", tc.z)), folder("y", 0))
+			assert.Equal(t, tc.want, shape(Merge(base, ours, theirs).Bookmarks))
+			assert.Equal(t, tc.want, shape(Merge(base, theirs, ours).Bookmarks))
+		})
+	}
+}
+
 func TestMergeOneSidedEditWithoutTimestampChange(t *testing.T) {
 	base := file(link("a", 1))
 	edited := file(link("a", 1))

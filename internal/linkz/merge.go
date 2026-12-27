@@ -61,7 +61,7 @@ func Merge(base, ours, theirs *File) *File {
 		}
 		parent[g] = p
 	}
-	breakCycles(order, parent)
+	breakCycles(parent, picks)
 
 	kids := make(map[string][]string)
 	for _, g := range order {
@@ -151,15 +151,21 @@ func stamp(b Bookmark) time.Time {
 	return b.UpdatedAt
 }
 
-// breakCycles moves a folder to the top level when following parents from
-// it loops, which two moves on different computers can cause (a into b, and
-// b into a).
-func breakCycles(order []string, parent map[string]string) {
-	for _, g := range order {
+// breakCycles moves the least recently changed folder in each cycle to the
+// top level. The lowest GUID breaks ties so both computers agree.
+func breakCycles(parent map[string]string, picks map[string]node) {
+	for g := range parent {
 		seen := map[string]bool{}
 		for p := g; p != ""; p = parent[p] {
 			if seen[p] {
-				parent[p] = ""
+				oldest := p
+				for q := parent[p]; q != p; q = parent[q] {
+					c := stamp(picks[q].b).Compare(stamp(picks[oldest].b))
+					if c < 0 || (c == 0 && q < oldest) {
+						oldest = q
+					}
+				}
+				parent[oldest] = ""
 				break
 			}
 			seen[p] = true
