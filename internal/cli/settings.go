@@ -76,13 +76,25 @@ func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, err
 			return server.SettingsView{}, fmt.Errorf("%w: %w", server.ErrInvalidSettings, err)
 		}
 	}
-	if err := checkLinkzFile(cmp.Or(s.argFile, c.LinkzFile), c.LinkzPassword); err != nil {
-		return server.SettingsView{}, err
-	}
-
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	data, perm, err := readConfigFile(s.path)
+	if err != nil {
+		return server.SettingsView{}, err
+	}
+	current, err := s.values(data)
+	if err != nil {
+		return server.SettingsView{}, err
+	}
+	for name, value := range map[string]*string{"password": &c.Password, "write_password": &c.WritePassword, "linkz_password": &c.LinkzPassword} {
+		if *value == keepPassword {
+			*value = current[name]
+		}
+		if err := validatePassword(name, *value); err != nil {
+			return server.SettingsView{}, fmt.Errorf("%w: %w", server.ErrInvalidSettings, err)
+		}
+	}
+	c.LinkzPassword, err = checkLinkzFile(cmp.Or(s.argFile, c.LinkzFile), c.LinkzPassword)
 	if err != nil {
 		return server.SettingsView{}, err
 	}
@@ -92,8 +104,8 @@ func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, err
 		"poll_interval":  c.PollInterval,
 		"favicons":       c.Favicons,
 		"bindExtern":     c.BindExtern,
-		"password":       c.Password,
-		"write_password": c.WritePassword,
+		"password":       loginPassword(server.ReadUser, c.Password),
+		"write_password": loginPassword(server.WriteUser, c.WritePassword),
 	})
 	if err != nil {
 		return server.SettingsView{}, err
@@ -116,15 +128,37 @@ func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, err
 	return view, nil
 }
 
-// view returns the SettingsView for the config file contents data.
-func (s *configSettings) view(data []byte) (server.SettingsView, error) {
+// A settings round trip must never send credentials or derived keys to the browser.
+const keepPassword = "$linkz$keep"
+
+func loginPassword(user, value string) string {
+	if value == "" || strings.HasPrefix(value, "$linkz$") {
+		return value
+	}
+	return server.DigestPassword(user, value)
+}
+
+func (s *configSettings) values(data []byte) (map[string]string, error) {
 	v := map[string]string{}
 	err := fftoml.Parse(bytes.NewReader(data), func(name, value string) error {
 		v[name] = value
 		return nil
 	})
 	if err != nil {
-		return server.SettingsView{}, fmt.Errorf("read config file %s: %w", s.path, err)
+		return nil, fmt.Errorf("read config file %s: %w", s.path, err)
+	}
+	return v, nil
+}
+
+func (s *configSettings) view(data []byte) (server.SettingsView, error) {
+	v, err := s.values(data)
+	if err != nil {
+		return server.SettingsView{}, err
+	}
+	for _, name := range []string{"password", "write_password", "linkz_password"} {
+		if v[name] != "" {
+			v[name] = keepPassword
+		}
 	}
 	return server.SettingsView{
 		Path:      s.path,
@@ -144,18 +178,18 @@ func (s *configSettings) view(data []byte) (server.SettingsView, error) {
 
 // checkLinkzFile returns an error wrapping server.ErrInvalidSettings unless
 // the linkz file at path can be read and parsed with password.
-func checkLinkzFile(path, password string) error {
+func checkLinkzFile(path, password string) (string, error) {
 	if path == "" {
-		return fmt.Errorf("%w: linkz_file is needed, as no linkz file is given on the command line", server.ErrInvalidSettings)
+		return "", fmt.Errorf("%w: linkz_file is needed, as no linkz file is given on the command line", server.ErrInvalidSettings)
 	}
 	loaded, data, err := readLinkzFile(path, password)
 	if err != nil {
-		return fmt.Errorf("%w: %w", server.ErrInvalidSettings, err)
+		return "", fmt.Errorf("%w: %w", server.ErrInvalidSettings, err)
 	}
 	if _, err := linkz.Parse(loaded.Path, data); err != nil {
-		return fmt.Errorf("%w: parse linkz file: %w", server.ErrInvalidSettings, err)
+		return "", fmt.Errorf("%w: parse linkz file: %w", server.ErrInvalidSettings, err)
 	}
-	return nil
+	return filePassword(password, loaded.Key)
 }
 
 // readConfigFile returns the contents and permissions of the config file at

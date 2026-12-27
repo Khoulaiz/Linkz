@@ -98,29 +98,35 @@ describe('Linkz upgrades', () => {
 	});
 });
 
-it('sends a fresh admin proof only to the upgrade endpoint', async () => {
-	const requests: string[] = [];
-	const result = await upgradeLinkz(
-		'1.2.2',
-		'v1.2.3',
-		async (url, options) => {
-			requests.push(String(url));
-			expect(JSON.stringify(options)).not.toContain('test-ä');
-			if (url === '/upgrade') {
-				expect(options?.headers).toMatchObject({
-					'X-Linkz-Challenge': 'example-challenge',
-					'X-Linkz-Proof': 'q1ke1v5KtEofNbfCP6ZvQgGcoav7KWZ_vuIIOIVB5NQ'
+it.each([
+	[undefined, 'q1ke1v5KtEofNbfCP6ZvQgGcoav7KWZ_vuIIOIVB5NQ'],
+	['ABCDEFGH23456789', 'mnhQDSmDQF6WQgJZv_8117tqYmNiVnyPXxXyEIUj93g']
+] as const)(
+	'sends a fresh admin proof only to the upgrade endpoint (salt %s)',
+	async (adminSalt, expected) => {
+		const requests: string[] = [];
+		const result = await upgradeLinkz(
+			'1.2.2',
+			'v1.2.3',
+			async (url, options) => {
+				requests.push(String(url));
+				expect(JSON.stringify(options)).not.toContain('test-ä');
+				if (url === '/upgrade') {
+					expect(options?.headers).toMatchObject({
+						'X-Linkz-Challenge': 'example-challenge',
+						'X-Linkz-Proof': expected
+					});
+					return new Response(null, { status: 202 });
+				}
+				expect(options?.headers).toBeUndefined();
+				return Response.json({
+					version: '1.2.3',
+					installation: { adminChallenge: 'example-challenge', adminSalt }
 				});
-				return new Response(null, { status: 202 });
-			}
-			expect(options?.headers).toBeUndefined();
-			return Response.json({
-				version: '1.2.3',
-				installation: { adminChallenge: 'example-challenge' }
-			});
-		},
-		'test-ä'
-	);
-	expect(requests).toEqual(['/access', '/upgrade', '/access']);
-	expect(result).toBe('v1.2.3');
-});
+			},
+			'test-ä'
+		);
+		expect(requests).toEqual(['/access', '/upgrade', '/access']);
+		expect(result).toBe('v1.2.3');
+	}
+);

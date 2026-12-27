@@ -1,3 +1,4 @@
+import { pbkdf2Async } from '@noble/hashes/pbkdf2.js';
 import { hmac } from '@noble/hashes/hmac.js';
 import { sha256 } from '@noble/hashes/sha2.js';
 import { type Access, loadAccess } from './linkz.ts';
@@ -74,11 +75,15 @@ export async function upgradeLinkz(
 		const challenge = access.installation?.adminChallenge;
 		if (!challenge) throw new Error('Upgrade permissions changed. Reload Linkz and try again.');
 		const utf8 = new TextEncoder();
-		const proof = hmac(
-			sha256,
-			utf8.encode(adminPassword),
-			utf8.encode(`Linkz upgrade\n${challenge}\n${tag}`)
-		);
+		const salt = access.installation?.adminSalt;
+		const key = salt
+			? await pbkdf2Async(sha256, utf8.encode(adminPassword), utf8.encode(salt), {
+					c: 600_000,
+					dkLen: 32
+				})
+			: utf8.encode(adminPassword);
+		const proof = hmac(sha256, key, utf8.encode(`Linkz upgrade\n${challenge}\n${tag}`));
+		key.fill(0);
 		headers['X-Linkz-Challenge'] = challenge;
 		headers['X-Linkz-Proof'] = btoa(String.fromCharCode(...proof))
 			.replaceAll('+', '-')

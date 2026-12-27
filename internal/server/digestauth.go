@@ -71,10 +71,12 @@ func digestAuth(readPassword, writePassword string, logger *slog.Logger, now fun
 		if password == "" {
 			continue
 		}
-		ha1[user] = make(map[string]string, len(digestAlgorithms))
-		for _, alg := range digestAlgorithms {
-			ha1[user][alg.name] = hexHash(alg.new, user+":"+AuthRealm+":"+password)
+		keys, err := digestKeys(user, password)
+		if err != nil {
+			logger.Error("invalid Digest hash", "user", user, "err", err)
+			continue
 		}
+		ha1[user] = keys
 	}
 
 	return func(next http.Handler) http.Handler {

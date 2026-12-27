@@ -19,7 +19,6 @@ import (
 	"github.com/peterbourgon/ff/v4"
 	"github.com/peterbourgon/ff/v4/ffhelp"
 	"github.com/peterbourgon/ff/v4/fftoml"
-	"golang.org/x/term"
 
 	"linkz/frontend"
 	"linkz/internal/example"
@@ -63,6 +62,7 @@ type options struct {
 	// showVersion prints the version instead of serving the linkz file.
 	showVersion        bool
 	update             bool
+	hashPassword       string
 	port               portValue
 	bindExtern         bool
 	allowRemoteUpdates bool
@@ -103,7 +103,7 @@ func FormatVersion(version, commit string) string {
 
 // Run executes the linkz CLI with the given arguments and output streams,
 // returning a process exit code; version is shown by -version and in the
-// help. Unless -update, -version, -exampleLinkz, -exampleConfig, -schema or -decrypt is given, Run
+// help. Unless -hash-password, -update, -version, -exampleLinkz, -exampleConfig, -schema or -decrypt is given, Run
 // starts a web server and blocks until ctx is cancelled, then shuts the
 // server down gracefully. Logs are written to stderr.
 //
@@ -120,7 +120,7 @@ func run(ctx context.Context, version string, args []string, stdout, stderr io.W
 
 	parse := func() (*ff.Command, options, error) {
 		var opts options
-		cmd := newCommand(&opts, version, stdout, logger)
+		cmd := newCommand(&opts, version, stdout, stderr, logger)
 		err := parseArgs(cmd, &opts, args)
 		return cmd, opts, err
 	}
@@ -137,7 +137,7 @@ func run(ctx context.Context, version string, args []string, stdout, stderr io.W
 		return 1
 	}
 
-	if opts.update {
+	if opts.update || opts.hashPassword != "" {
 		if err := cmd.Run(ctx); err != nil {
 			fmt.Fprintf(stderr, "error: %v\n", err)
 			return 1
@@ -226,13 +226,14 @@ func watchConfig(ctx context.Context, path string, current options, parse func()
 }
 
 // newCommand builds the linkz command, binding its flags to opts.
-func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Logger) *ff.Command {
+func newCommand(opts *options, version string, stdout, stderr io.Writer, logger *slog.Logger) *ff.Command {
 	opts.port = DefaultPort
 	opts.pollInterval = DefaultPollInterval
 	opts.favicons = true
 
 	stdFS := flag.NewFlagSet("Linkz", flag.ContinueOnError)
 	stdFS.StringVar(&opts.configPath, "config", defaultConfigPath, "path to config file")
+	stdFS.StringVar(&opts.hashPassword, "hash-password", "", "run Linkz -hash-password password (or write_password, admin_password, linkz_password). Enter the password twice at the hidden prompts. Paste the printed line into config.toml. For encrypted bookmarks use linkz_password [file] with the current password.")
 	stdFS.BoolVar(&opts.update, "update", false, "update the running standalone Linkz server and restart it")
 	stdFS.BoolVar(&opts.showVersion, "version", false, "print the version and exit")
 	stdFS.BoolVar(&opts.showExample, "exampleLinkz", false, "print example linkz.json to stdout")
@@ -248,20 +249,24 @@ func newCommand(opts *options, version string, stdout io.Writer, logger *slog.Lo
 		Usage:     "Linkz [FLAGS] [<ARG>]",
 		Flags:     ff.NewFlagSetFrom("Linkz", stdFS),
 		Exec: func(ctx context.Context, posArgs []string) error {
+			printing := opts.showVersion || opts.showExample || opts.showConfig || opts.showSchema || opts.decrypt
+			if opts.hashPassword != "" {
+				fileArg := len(posArgs) == 1 && opts.hashPassword == "linkz_password"
+				if opts.update || opts.bindExternArg || opts.portArg || printing || (len(posArgs) > 0 && !fileArg) {
+					return errors.New("use -hash-password SETTING on its own, optionally with -config or a bookmark file for linkz_password")
+				}
+				path := opts.linkzFile
+				if len(posArgs) == 1 {
+					path = posArgs[0]
+				}
+				return printPasswordHash(opts.hashPassword, path, stdout, func(prompt string) ([]byte, error) { return readPassword(stderr, prompt) })
+			}
 			if opts.update {
-				if opts.bindExternArg || opts.showVersion || opts.showExample || opts.showConfig || opts.showSchema || opts.decrypt || len(posArgs) != 0 {
+				if opts.bindExternArg || printing || len(posArgs) != 0 {
 					return errors.New("-update only accepts -config and -port")
 				}
 				message, err := server.Update(ctx, uint16(opts.port), opts.password, opts.writePassword, func() ([]byte, error) {
-					if !term.IsTerminal(int(os.Stdin.Fd())) {
-						return nil, errors.New("admin password required, run Linkz -update in an interactive terminal")
-					}
-					if _, err := fmt.Fprint(stdout, "Admin password: "); err != nil {
-						return nil, fmt.Errorf("write password prompt: %w", err)
-					}
-					password, err := term.ReadPassword(int(os.Stdin.Fd()))
-					_, newlineErr := fmt.Fprintln(stdout)
-					return password, errors.Join(err, newlineErr)
+					return readPassword(stderr, "Admin password: ")
 				})
 				if err != nil {
 					return fmt.Errorf("update Linkz: %w", err)
@@ -454,7 +459,7 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 			case "linkz_password":
 				opts.linkzPassword = value
 				return nil
-			case "exampleLinkz", "exampleConfig", "schema", "decrypt", "update":
+			case "exampleLinkz", "exampleConfig", "schema", "decrypt", "update", "hash-password":
 				return fmt.Errorf("%w: %q", ErrUnsupportedConfigOption, name)
 			default:
 				return set(name, value)
@@ -473,6 +478,21 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 		return err
 	}
 
+	if flag, ok := cmd.Flags.GetFlag("hash-password"); ok && flag.IsSet() {
+		if opts.hashPassword == "" {
+			return errors.New("-hash-password requires a setting name")
+		}
+	} else {
+		for name, value := range map[string]string{
+			"password": opts.password, "write_password": opts.writePassword,
+			"admin_password": opts.adminPassword, "linkz_password": opts.linkzPassword,
+		} {
+			if err := validatePassword(name, value); err != nil {
+				return err
+			}
+		}
+	}
+
 	// Ensure an explicitly provided -config file actually exists, while still
 	// allowing the default ~/.config/linkz/config.toml to be absent.
 	if cfgFlag, ok := cmd.Flags.GetFlag("config"); ok && cfgFlag.IsSet() {
@@ -487,7 +507,7 @@ func parseArgs(cmd *ff.Command, opts *options, args []string) error {
 
 	// Parse the command line alone to learn which flags it sets.
 	var argOpts options
-	argCmd := newCommand(&argOpts, "", io.Discard, slog.New(slog.DiscardHandler))
+	argCmd := newCommand(&argOpts, "", io.Discard, io.Discard, slog.New(slog.DiscardHandler))
 	if err := argCmd.Parse(args); err != nil {
 		return err
 	}

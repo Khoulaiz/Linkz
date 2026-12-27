@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"strconv"
+	"strings"
 )
 
 // BlockType is the type in the header and footer lines of an encrypted file.
@@ -63,12 +64,37 @@ func IsEncrypted(data []byte) bool {
 // concurrent use.
 type Key struct {
 	aead       cipher.AEAD
+	derived    []byte
 	salt       []byte
 	iterations int
 }
 
-// NewKey derives a key from password with a new random salt.
+const configPrefix = "$linkz$1$file$"
+
+// ConfigValue returns the file-specific PBKDF2 key and its parameters.
+// Protect this value like the file password.
+func (k *Key) ConfigValue() string {
+	return fmt.Sprintf("%s%d$%x$%x", configPrefix, k.iterations, k.salt, k.derived)
+}
+
+func configKey(value string) (*Key, error) {
+	raw, ok := strings.CutPrefix(value, configPrefix)
+	count, rest, _ := strings.Cut(raw, "$")
+	saltHex, keyHex, _ := strings.Cut(rest, "$")
+	iter, countErr := strconv.Atoi(count)
+	salt, saltErr := hex.DecodeString(saltHex)
+	key, keyErr := hex.DecodeString(keyHex)
+	if !ok || countErr != nil || iter < 1 || iter > maxIterations || saltErr != nil || len(salt) == 0 || keyErr != nil || len(key) != keySize {
+		return nil, errors.New("invalid Linkz file key")
+	}
+	return newKey(key, salt, iter)
+}
+
+// NewKey loads a stored key or derives a key from a password with a fresh salt.
 func NewKey(password string) (*Key, error) {
+	if strings.HasPrefix(password, "$linkz$") {
+		return configKey(password)
+	}
 	salt := make([]byte, saltSize)
 	if _, err := rand.Read(salt); err != nil {
 		return nil, fmt.Errorf("new salt: %w", err)
@@ -81,6 +107,10 @@ func deriveKey(password string, salt []byte, iter int) (*Key, error) {
 	if err != nil {
 		return nil, fmt.Errorf("derive key: %w", err)
 	}
+	return newKey(key, salt, iter)
+}
+
+func newKey(key, salt []byte, iter int) (*Key, error) {
 	block, err := aes.NewCipher(key)
 	if err != nil {
 		return nil, fmt.Errorf("new cipher: %w", err)
@@ -89,7 +119,7 @@ func deriveKey(password string, salt []byte, iter int) (*Key, error) {
 	if err != nil {
 		return nil, fmt.Errorf("new cipher: %w", err)
 	}
-	return &Key{aead: aead, salt: salt, iterations: iter}, nil
+	return &Key{aead: aead, derived: key, salt: salt, iterations: iter}, nil
 }
 
 // Encrypt returns plain encrypted as a PEM block. Each call uses a new
@@ -130,7 +160,15 @@ func Decrypt(data []byte, password string) ([]byte, *Key, error) {
 	if err != nil || len(salt) == 0 {
 		return nil, nil, fmt.Errorf("%w: bad Salt %q", ErrMalformed, block.Headers["Salt"])
 	}
-	k, err := deriveKey(password, salt, iter)
+	var k *Key
+	if strings.HasPrefix(password, "$linkz$") {
+		k, err = configKey(password)
+		if err == nil && (k.iterations != iter || !bytes.Equal(k.salt, salt)) {
+			return nil, nil, ErrWrongPassword
+		}
+	} else {
+		k, err = deriveKey(password, salt, iter)
+	}
 	if err != nil {
 		return nil, nil, err
 	}

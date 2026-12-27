@@ -4,6 +4,17 @@
 # Every setting is optional; remove the leading "#" to use one.
 # Flags given on the command line win over settings in this file.
 
+# Create password hashes in a terminal. Run one command per setting:
+#   Linkz -hash-password password
+#   Linkz -hash-password write_password
+#   Linkz -hash-password admin_password
+#   Linkz -hash-password linkz_password
+# Enter the password twice at the hidden prompts. Paste the entire printed
+# line in place of the matching example below. Keep the output private.
+# For an encrypted file, use its current password and set linkz_file first
+# or run Linkz -hash-password linkz_password /path/to/bookmarks.json.
+# Use the same generated file key on every computer sharing that file.
+
 # linkz_file is the bookmarks file to serve when no file is given on the
 # command line. Relative paths are relative to the working directory; a
 # leading "~" stands for your home directory.
@@ -15,7 +26,7 @@
 # does not open an encrypted file, or if the file is encrypted and no
 # linkz_password is set. "Linkz -decrypt" prints the decrypted file.
 # A lost password cannot be recovered: keep it safe.
-# linkz_password = "a long passphrase"
+# linkz_password = ""
 
 # poll_interval is how often Linkz checks the linkz file for changes made by
 # other programs, by its size and modification time, which works on network
@@ -51,9 +62,9 @@
 # password protects everything, reading included, with HTTP Digest auth.
 # The browser asks for it with the user name "read". Leave it unset to let
 # anyone who reaches the server read the bookmarks.
-# password = "change-me"
+# password = ""
 
 # write_password protects every change to the bookmarks (add, edit, move,
 # delete, tag). The browser asks for it with the user name "write", which
 # may also read. Leave it unset to let everyone who may read also write.
-# write_password = "change-me-too"
+# write_password = ""

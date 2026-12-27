@@ -14,6 +14,7 @@ import (
 // Rotate the signing key on acceptance so a proof cannot start another update.
 type upgradeAdmin struct {
 	password []byte
+	salt     string
 	mu       sync.Mutex // protects key during challenge generation and consumption
 	key      []byte
 }
@@ -22,7 +23,12 @@ func newUpgradeAdmin(password string) *upgradeAdmin {
 	if password == "" {
 		return nil
 	}
-	return &upgradeAdmin{password: []byte(password), key: []byte(rand.Text())}
+	salt, key, err := parseAdmin(password)
+	if err != nil {
+		// Configuration parsing normally rejects this. Fail closed for other callers.
+		return &upgradeAdmin{}
+	}
+	return &upgradeAdmin{salt: salt, password: key, key: []byte(rand.Text())}
 }
 
 func (a *upgradeAdmin) challenge() string {
@@ -40,7 +46,7 @@ func (a *upgradeAdmin) approve(r *http.Request) bool {
 	defer a.mu.Unlock()
 	challenge := r.Header.Get("X-Linkz-Challenge")
 	valid, expired := checkNonce(a.key, challenge, time.Now())
-	if !valid || expired {
+	if !valid || expired || len(a.password) == 0 {
 		return false
 	}
 	want := adminProof(a.password, challenge, r.Header.Get("X-Linkz-Release"))

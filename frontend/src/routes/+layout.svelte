@@ -110,7 +110,7 @@
 					{#if !linkzData.upgradeRequired}<BookmarkletDialog />{/if}
 					<AppearanceControls />
 					{#if linkzData.write}
-						<!-- Settings hold the passwords, so only writers see them. -->
+						<!-- Only writers can change settings. -->
 						<SettingsDialog />
 					{/if}
 				{/if}

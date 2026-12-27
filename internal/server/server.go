@@ -173,6 +173,7 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, updates *Updates,
 			visible := install
 			if install.admin != nil {
 				visible.AdminChallenge = install.admin.challenge()
+				visible.AdminSalt = install.admin.salt
 			}
 			access.Installation = &visible
 		}

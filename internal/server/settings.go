@@ -15,12 +15,12 @@ var ErrInvalidSettings = errors.New("invalid settings")
 
 // Config holds the settings of the config file the dialog can change. The
 // JSON names are the config file keys. An empty string means the setting is
-// not in the file.
+// not in the file. Saved passwords are represented by a keep marker.
 type Config struct {
 	LinkzFile     string `json:"linkz_file"`
 	LinkzPassword string `json:"linkz_password"`
 	PollInterval  string `json:"poll_interval"`
-	// Favicons is true if it is not in the file.
+	// Favicons is true if it is not in the file. Saved passwords are represented by a keep marker.
 	Favicons      bool   `json:"favicons"`
 	BindExtern    bool   `json:"bindExtern"`
 	Password      string `json:"password"`
@@ -51,8 +51,8 @@ type Settings interface {
 }
 
 // NewSettingsHandler returns the handler for SettingsPath. Only users who may
-// change bookmarks (see CanWrite) may read or change the settings, as they
-// hold the passwords. It is safe for concurrent use if settings is.
+// change bookmarks (see CanWrite) may read or change the settings.
+// It is safe for concurrent use if settings is.
 func NewSettingsHandler(settings Settings, logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 

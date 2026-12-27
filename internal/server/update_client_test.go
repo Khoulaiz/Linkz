@@ -19,6 +19,7 @@ func TestUpdate(t *testing.T) {
 		name, password, write, current, want, failure string
 	}{
 		{"open", "", "", "1.2.2 (abc)", "is running", ""},
+		{"admin hashed", DigestPassword(ReadUser, "read"), DigestPassword(WriteUser, "write"), "1.2.2", "is running", ""},
 		{"admin", "read", "write", "1.2.2", "is running", ""},
 		{"admin current", "", "", "1.2.3", "up to date", ""},
 		{"admin incorrect", "", "", "1.2.2", "", "Admin password"},
@@ -34,7 +35,11 @@ func TestUpdate(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var calls atomic.Int32
 			var admin *upgradeAdmin
-			if strings.HasPrefix(tc.name, "admin") {
+			if tc.name == "admin hashed" {
+				value, err := AdminPassword("test-ä")
+				require.NoError(t, err)
+				admin = newUpgradeAdmin(value)
+			} else if strings.HasPrefix(tc.name, "admin") {
 				admin = newUpgradeAdmin("test-ä")
 			}
 			mux := http.NewServeMux()
@@ -50,6 +55,7 @@ func TestUpdate(t *testing.T) {
 				install := installation{Kind: "standalone"}
 				if admin != nil {
 					install.AdminChallenge = admin.challenge()
+					install.AdminSalt = admin.salt
 				}
 				writeJSON(w, http.StatusOK, updateAccess{Version: version, Installation: install}, discardLogger())
 			})
@@ -77,7 +83,7 @@ func TestUpdate(t *testing.T) {
 				return []byte("test-ä"), nil
 			}
 			message, err := update(t.Context(), port, tc.password, tc.write, prompt, releaseTestClient(t, nil, ""))
-			assert.Equal(t, tc.name == "admin" || tc.name == "admin incorrect", prompted)
+			assert.Equal(t, tc.name == "admin" || tc.name == "admin hashed" || tc.name == "admin incorrect", prompted)
 			if tc.failure != "" {
 				require.ErrorContains(t, err, tc.failure)
 			} else {

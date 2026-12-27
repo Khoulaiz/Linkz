@@ -62,9 +62,14 @@ func update(ctx context.Context, port uint16, password, writePassword string, pr
 		if err != nil {
 			return "", fmt.Errorf("read admin password: %w", err)
 		}
-		local.challenge = challenge
-		local.proof = adminProof(password, challenge, release.Tag)
+		key, err := adminKey(string(password), info.Installation.AdminSalt)
 		clear(password)
+		if err != nil {
+			return "", err
+		}
+		local.challenge = challenge
+		local.proof = adminProof(key, challenge, release.Tag)
+		clear(key)
 	}
 	resp, err := local.request(ctx, http.MethodPost, "/upgrade", release.Tag)
 	if err != nil {
@@ -154,7 +159,11 @@ func (c updateClient) request(ctx context.Context, method, path, tag string) (*h
 			return nil, errors.New("expected Linkz login challenge, check -config and -port")
 		}
 		nonce, cnonce := p["nonce"], rand.Text()
-		ha1 := hexHash(sha256.New, c.user+":"+AuthRealm+":"+c.password)
+		keys, err := digestKeys(c.user, c.password)
+		if err != nil {
+			return nil, fmt.Errorf("read login hash: %w", err)
+		}
+		ha1 := keys["SHA-256"]
 		ha2 := hexHash(sha256.New, method+":"+path)
 		response := hexHash(sha256.New, ha1+":"+nonce+":00000001:"+cnonce+":auth:"+ha2)
 		req.Header.Set("Authorization", fmt.Sprintf(`Digest username=%q, realm=%q, nonce=%q, uri=%q, algorithm=SHA-256, qop=auth, nc=00000001, cnonce=%q, response=%q`, c.user, AuthRealm, nonce, path, cnonce, response))

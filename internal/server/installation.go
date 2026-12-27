@@ -19,6 +19,7 @@ type Updates struct {
 // installation describes the running server without exposing its filesystem path.
 type installation struct {
 	admin          *upgradeAdmin
+	AdminSalt      string `json:"adminSalt,omitempty"`
 	AdminChallenge string `json:"adminChallenge,omitempty"`
 	direct         func(context.Context, string) error
 	brew           string // Absolute path from the running cask, never supplied by the browser.

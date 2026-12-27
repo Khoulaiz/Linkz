@@ -110,7 +110,7 @@ if (!(Test-Path "$HOME\.config\linkz\config.toml")) {
 
 If you already had a config file, check that it contains an active `linkz_file` setting. The example config has a leading `#` on that line. Remove it to enable the setting.
 
-To use an **existing bookmark file** elsewhere, edit `~/.config/linkz/config.toml` (on Windows, `%USERPROFILE%\.config\linkz\config.toml`). Set `linkz_file` to the file's full path. Use forward slashes even on Windows, for example `linkz_file = "C:/Users/Alex/Documents/linkz.json"`. For an encrypted file, also set `linkz_password`.
+To use an **existing bookmark file** elsewhere, edit `~/.config/linkz/config.toml` (on Windows, `%USERPROFILE%\.config\linkz\config.toml`). Set `linkz_file` to the file's full path. Use forward slashes even on Windows, for example `linkz_file = "C:/Users/Alex/Documents/linkz.json"`. For an encrypted file, [generate the `linkz_password` line](#create-password-hashes) using the existing file and its current password.
 
 #### 4. Install and start Linkz
 
@@ -157,7 +157,7 @@ The server needs permission to write to the program folder. Windows keeps the pr
 
 #### Require an admin password for upgrades
 
-To require an extra password before installing an update, set `admin_password` in the server's [config file](#configuration). Use a strong, unique password. Leave it empty or omit it to keep the existing behavior.
+To require an extra password before installing an update, run `Linkz -hash-password admin_password` and paste the printed line into the server's [config file](#configuration). Use a strong, unique password. Leave it empty or omit it to keep the existing behavior.
 
 Writers enter this password in the update dialog for both standalone and Homebrew upgrades. `Linkz -update` prompts in an interactive terminal only when a newer release is available. Checking for updates never requires the admin password. The web settings cannot display or change it. This setting only applies to updates started through Linkz. It does not restrict direct use of Homebrew or manual installation. Use HTTPS for remote access, even on your intranet.
 
@@ -275,16 +275,35 @@ You can also change the settings in the web page: the gear button in the top rig
 
 `Linkz -help` lists the command line flags.
 
+### Create password hashes
+
+Run the command for each password you want to set. The argument is the **setting name**. Linkz asks for the password twice in the terminal and hides your input.
+
+| Purpose | Command |
+| --- | --- |
+| Read bookmarks as `read` | `Linkz -hash-password password` |
+| Edit bookmarks as `write` | `Linkz -hash-password write_password` |
+| Approve upgrades | `Linkz -hash-password admin_password` |
+| Encrypt the bookmark file | `Linkz -hash-password linkz_password` |
+
+Copy the **entire printed line** into `config.toml`, replacing any existing line for that setting. The command leaves both files untouched. Continue to enter your original password when prompted. Each value works only for its own setting.
+
+**Migrating an existing config.** Upgrade Linkz before using the new format. Older versions treat these values as literal passwords. Existing plaintext entries still work, except for the reserved `$linkz$` prefix. Run the commands above with your current passwords to replace them. Saving web settings also converts the read, write and file passwords. The admin password is managed only in the config file.
+
+**Encrypted bookmarks.** Set `linkz_file` first or pass the file explicitly, for example `Linkz -hash-password linkz_password ~/bookmarks/linkz.json`. Use the current password so Linkz can verify it and reuse the file's salt. For a custom config, run `Linkz -config /path/to/config.toml -hash-password linkz_password`. For a new file, generate the value once and use that same line on every computer sharing the file.
+
+**Keep the output and config private.** The read and write values are [HTTP Digest hashes](https://www.rfc-editor.org/rfc/rfc7616.html#section-5.2). The admin and file values are salted PBKDF2 keys. These values still grant the corresponding access, including the ability to decrypt bookmarks. Use strong, unique passwords and keep the original file password in a password manager.
+
 ## Sharing the file between computers
 
 1. Put the bookmarks file into a folder that all your computers share.
 2. Install Linkz on each computer and set `linkz_file` to that file.
-3. If the folder is online, set the same `linkz_password` on each computer. Linkz encrypts the file the next time it starts.
+3. If the folder is online, use the same [generated `linkz_password` line](#create-password-hashes) on each computer. Linkz encrypts the file the next time it starts.
 
 Good to know:
 
 - **Upgrade Linkz on every computer.** The `minWriterVersion` field tells Linkz which file format it must support to save changes. Existing files without the field still work. Linkz adds it on the next save. If the file needs a newer writer, Linkz shows the bookmarks it can read and asks you to upgrade. It leaves the file untouched, even if you configured encryption. Releases from before this check ignore the field.
-- **Keep the password safe.** Without it, nobody can open the file again. It is stored as plain text in `config.toml`, so don't share that file.
+- **Keep the password safe.** If you lose both the original password and the generated file key, you cannot recover encrypted bookmarks. Keep `config.toml` outside the shared folder.
 - **Read an encrypted file:** `Linkz -decrypt` prints it decrypted.
 - **On a Mac, allow the access to the online drive.** If the file is in the folder of an online drive such as Proton Drive, macOS may ask whether Linkz may access it. The question only appears on the desktop of that Mac, not over ssh. Until you click "Allow", Linkz runs, but its web page does not load, and the log says that it is still waiting to open the file. So if Linkz does not answer after you installed it, log in to the desktop and look for this question. It may come again after an upgrade.
 - **Simultaneous saves.** When several copies of Linkz open the same file, they take turns saving on filesystems that support shared file locking. Leave the empty lock file beside your bookmarks (for example, `.linkz.json.lock`). If Linkz cannot lock it, you can still read your bookmarks. Cloud services that sync separate local copies cannot share this lock.

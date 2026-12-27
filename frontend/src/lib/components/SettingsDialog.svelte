@@ -18,6 +18,7 @@
 	let busy = $state(false);
 	/** visible holds the password fields shown in plain text. */
 	let visible = $state<Record<string, boolean>>({});
+	const keepPassword = '$linkz$keep';
 
 	function emptyConfig(): Config {
 		return {
@@ -53,6 +54,7 @@
 		error = '';
 		try {
 			settings = await saveSettings(config);
+			config = { ...settings.config };
 			open = false;
 			toaster.success({
 				title: 'Settings saved',
@@ -97,18 +99,31 @@
 				class="input"
 				type={visible[key] ? 'text' : 'password'}
 				autocomplete="new-password"
-				placeholder="Not set"
-				bind:value={config[key]}
+				placeholder={config[key] === keepPassword
+					? 'Leave blank to keep current password'
+					: 'Not set'}
+				value={config[key] === keepPassword ? '' : config[key]}
+				oninput={(event) => {
+					config[key] =
+						event.currentTarget.value ||
+						(settings?.config[key] === keepPassword ? keepPassword : '');
+				}}
 			/>
-			<button
-				type="button"
-				class="btn-icon shrink-0 preset-tonal"
-				aria-label={visible[key] ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
-				title={visible[key] ? 'Hide' : 'Show'}
-				onclick={() => (visible[key] = !visible[key])}
-			>
-				<Icon icon={visible[key] ? eyeOffIcon : eyeIcon} class="size-4" aria-hidden="true" />
-			</button>
+			{#if config[key] === keepPassword}
+				<button type="button" class="btn preset-tonal btn-sm" onclick={() => (config[key] = '')}>
+					Remove
+				</button>
+			{:else}
+				<button
+					type="button"
+					class="btn-icon shrink-0 preset-tonal"
+					aria-label={visible[key] ? `Hide ${label.toLowerCase()}` : `Show ${label.toLowerCase()}`}
+					title={visible[key] ? 'Hide' : 'Show'}
+					onclick={() => (visible[key] = !visible[key])}
+				>
+					<Icon icon={visible[key] ? eyeOffIcon : eyeIcon} class="size-4" aria-hidden="true" />
+				</button>
+			{/if}
 		</div>
 		<span class="text-xs text-surface-600-400">{help}</span>
 	</label>
@@ -247,12 +262,12 @@
 							{@render secret(
 								'password',
 								'Password',
-								'Needed to see anything, with the user name “read”. Empty lets everyone read.'
+								'Use the name “read” to sign in. Without a password, everyone can read.'
 							)}
 							{@render secret(
 								'write_password',
 								'Write password',
-								'Needed to change bookmarks and settings, with the user name “write”. Empty lets everyone who may read also write.'
+								'Use the name “write” to edit bookmarks and settings. Without a write password, everyone who can read can also edit.'
 							)}
 							{@render secret(
 								'linkz_password',

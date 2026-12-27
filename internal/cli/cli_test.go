@@ -118,7 +118,7 @@ func parseCLI(t *testing.T, files map[string]string, args ...string) (options, e
 	resolved := setupHome(t, files, args)
 
 	var opts options
-	cmd := newCommand(&opts, testVersion, io.Discard, slog.New(slog.DiscardHandler))
+	cmd := newCommand(&opts, testVersion, io.Discard, io.Discard, slog.New(slog.DiscardHandler))
 	err := parseArgs(cmd, &opts, resolved)
 	return opts, err
 }
@@ -552,7 +552,8 @@ func TestRunHelp(t *testing.T) {
 				assert.Contains(t, got.stdout, want, "help output")
 			}
 			assert.NotContains(t, got.stdout, "linkz_file", "help output must not expose linkz_file as a CLI flag")
-			assert.NotContains(t, got.stdout, "password", "password must only be settable in the config file")
+			assert.Contains(t, got.stdout, "Linkz -hash-password password")
+			assert.NotContains(t, got.stdout, " -password ")
 			assert.Empty(t, got.stderr, "stderr")
 		})
 	}
@@ -1639,7 +1640,7 @@ func TestPollIntervalConfig(t *testing.T) {
 			cfg := filepath.Join(dir, "c.toml")
 			require.NoError(t, os.WriteFile(cfg, []byte(tc.config+"\n"), 0o600))
 			var opts options
-			cmd := newCommand(&opts, testVersion, io.Discard, slog.New(slog.DiscardHandler))
+			cmd := newCommand(&opts, testVersion, io.Discard, io.Discard, slog.New(slog.DiscardHandler))
 
 			err := parseArgs(cmd, &opts, []string{"-config", cfg})
 
@@ -1659,12 +1660,12 @@ func TestFaviconsConfig(t *testing.T) {
 			cfg := filepath.Join(t.TempDir(), "c.toml")
 			require.NoError(t, os.WriteFile(cfg, []byte(config+"\n"), 0o600))
 			var opts options
-			cmd := newCommand(&opts, testVersion, io.Discard, slog.New(slog.DiscardHandler))
+			cmd := newCommand(&opts, testVersion, io.Discard, io.Discard, slog.New(slog.DiscardHandler))
 			require.NoError(t, parseArgs(cmd, &opts, []string{"-config", cfg}))
 			assert.Equal(t, want, opts.favicons)
 
 			require.NoError(t, os.WriteFile(cfg, []byte("favicons = \"maybe\"\n"), 0o600))
-			cmd = newCommand(&opts, testVersion, io.Discard, slog.New(slog.DiscardHandler))
+			cmd = newCommand(&opts, testVersion, io.Discard, io.Discard, slog.New(slog.DiscardHandler))
 			require.ErrorIs(t, parseArgs(cmd, &opts, []string{"-config", cfg}), ErrInvalidConfigValue)
 		})
 	}

@@ -165,6 +165,8 @@ func TestDigestAuthAccess(t *testing.T) {
 		{name: "write only: write user reads", writePW: writePW, user: WriteUser, method: "GET", path: "/access", want: 200, wantCanWrite: true},
 		{name: "write only: read user unknown", writePW: writePW, user: ReadUser, method: "POST", path: "/bookmarks/a/tags", want: 401},
 
+		{name: "hashed read", readPassword: DigestPassword(ReadUser, readPW), writePW: DigestPassword(WriteUser, writePW), user: ReadUser, method: "GET", path: "/access", want: 200},
+		{name: "hashed write", readPassword: DigestPassword(ReadUser, readPW), writePW: DigestPassword(WriteUser, writePW), user: WriteUser, method: "POST", path: "/bookmarks/a/edit", want: 200, wantCanWrite: true},
 		{name: "both: anonymous read", readPassword: readPW, writePW: writePW, method: "GET", path: "/data", want: 401},
 		{name: "both: read user reads", readPassword: readPW, writePW: writePW, user: ReadUser, method: "GET", path: "/access", want: 200},
 		{name: "both: read user writes", readPassword: readPW, writePW: writePW, user: ReadUser, method: "POST", path: "/bookmarks/a/move", want: 403},

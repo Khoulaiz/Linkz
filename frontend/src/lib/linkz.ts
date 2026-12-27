@@ -209,6 +209,7 @@ export interface Access {
 		kind: 'homebrew' | 'standalone' | 'development' | 'unknown';
 		remoteUpdates?: boolean;
 		adminChallenge?: string;
+		adminSalt?: string;
 		archive?: string;
 	};
 	writerVersion: number;

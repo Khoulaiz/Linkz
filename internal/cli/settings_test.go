@@ -88,7 +88,7 @@ func TestSaveSettings(t *testing.T) {
 
 	view, err := s.SaveSettings(server.Config{LinkzFile: linkzFile, PollInterval: "1m", Password: `p"w`})
 	require.NoError(t, err)
-	assert.Equal(t, server.Config{LinkzFile: linkzFile, PollInterval: "1m", Password: `p"w`}, view.Config)
+	assert.Equal(t, server.Config{LinkzFile: linkzFile, PollInterval: "1m", Password: keepPassword}, view.Config)
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), "a new config file holds passwords")
@@ -97,7 +97,7 @@ func TestSaveSettings(t *testing.T) {
 	opts, err := parseCLI(t, nil, "-config", path)
 	require.NoError(t, err)
 	assert.Equal(t, linkzFile, opts.linkzFile)
-	assert.Equal(t, `p"w`, opts.password)
+	assert.Equal(t, server.DigestPassword(server.ReadUser, `p"w`), opts.password)
 	assert.False(t, opts.favicons)
 
 	for name, c := range map[string]server.Config{
@@ -192,7 +192,7 @@ func TestAdminPasswordConfigOnly(t *testing.T) {
 	view.Config.Password = "read"
 	view, err = s.SaveSettings(view.Config)
 	require.NoError(t, err)
-	assert.Equal(t, server.Config{Password: "read", Favicons: true}, view.Config)
+	assert.Equal(t, server.Config{Password: keepPassword, Favicons: true}, view.Config)
 	opts, err := parseCLI(t, nil, "-config", s.path)
 	require.NoError(t, err)
 	assert.Equal(t, "private-secret", opts.adminPassword)
