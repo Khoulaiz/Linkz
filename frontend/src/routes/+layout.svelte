@@ -84,20 +84,12 @@
 					<!-- On a phone, the version goes below the title: no room next to it. -->
 					<span class="flex max-md:flex-col md:items-center md:gap-2">
 						<h1 class="h4 max-md:leading-tight">Linkz</h1>
-						{#if localAccess?.installation}
+						{#if linkzData.version}
 							<UpdateDialog
-								version={localAccess.version}
-								installation={localAccess.installation}
+								version={linkzData.version}
+								installation={localAccess?.installation}
 								bind:open={updatesOpen}
 							/>
-						{:else if linkzData.version}
-							<!-- Without the commit, which the tooltip shows. -->
-							<span
-								class="text-xs text-surface-600-400 max-md:leading-none"
-								title="Linkz {linkzData.version}"
-							>
-								{linkzData.version.split(' ')[0]}
-							</span>
 						{/if}
 					</span>
 				</span>
@@ -141,12 +133,12 @@
 				This bookmark file is read-only.
 				{#if localAccess?.installation}
 					Upgrade the Linkz server to make changes.
-					<button class="btn preset-tonal btn-sm" onclick={() => (updatesOpen = true)}>
-						Check for updates
-					</button>
 				{:else}
 					To make changes, log in to the server running Linkz and upgrade Linkz there.
 				{/if}
+				<button class="btn preset-tonal btn-sm" onclick={() => (updatesOpen = true)}>
+					Check for updates
+				</button>
 			</div>
 		{/if}
 		{#if linkzData.error}

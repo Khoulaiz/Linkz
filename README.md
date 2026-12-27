@@ -46,7 +46,7 @@ Then start Linkz from the unpacked folder, as above, with `./Linkz` instead of `
 
 ### Check for updates
 
-Open Linkz on the computer running the server and click the version beside **Linkz**. You need write access. Each time you open the dialog, Linkz checks GitHub for the latest stable release. You can also enable daily checks in this browser. They are off by default, share the last check across tabs, and run only while Linkz is open. Checks send no bookmark data to GitHub.
+Click the version beside **Linkz** from any browser. Each time you open the dialog, Linkz checks GitHub for the latest stable release. You can also enable daily checks in this browser. They are off by default, share the last check across tabs, and run only while Linkz is open. Checks send no bookmark data to GitHub.
 
 When an update is available, the version shows **Update**. Checking for updates never installs anything.
 
@@ -54,7 +54,7 @@ For a Homebrew installation, click **Upgrade with Homebrew** to run `brew update
 
 For a standalone installation, download the matching archive, stop Linkz, replace the executable and restart it. Reload the page after upgrading.
 
-If you open Linkz through a network address, the version is plain text. Log in to the server running Linkz, either directly or via SSH, and upgrade Linkz there. To see the upgrade instructions, open Linkz via `localhost` in a browser on the server.
+Remote and read-only users can check for updates and read release notes. To use the upgrade controls, open Linkz via `localhost` on the server with write access. You can also log in to the server via SSH and upgrade Linkz there.
 
 ### Bring your bookmarks
 

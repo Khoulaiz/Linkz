@@ -18,7 +18,7 @@
 		open = $bindable(false)
 	}: {
 		version: string;
-		installation: NonNullable<Access['installation']>;
+		installation: Access['installation'];
 		open: boolean;
 	} = $props();
 
@@ -26,7 +26,7 @@
 	const autoKey = 'linkz-update-checks';
 	const lastKey = 'linkz-last-update-check';
 	const day = 86400000;
-	const development = $derived(installation.kind === 'development');
+	const development = $derived(installation?.kind === 'development');
 	let automatic = $state(false);
 	let latest = $state<Release>();
 	let busy = $state(false);
@@ -50,7 +50,7 @@
 		checkedAt = Date.now();
 		if (automatic) store(lastKey, JSON.stringify({ time: checkedAt, ...latest }));
 		try {
-			latest = await latestRelease(installation.archive);
+			latest = await latestRelease(installation?.archive);
 			if (automatic) store(lastKey, JSON.stringify({ time: checkedAt, ...latest }));
 		} catch (e) {
 			error = e instanceof Error ? e.message : 'Could not reach GitHub.';
@@ -77,7 +77,7 @@
 				if (typeof cached.tag === 'string' && stableTag.test(cached.tag)) {
 					latest = {
 						tag: cached.tag,
-						archive: cached.archive === installation.archive ? installation.archive : undefined
+						archive: cached.archive === installation?.archive ? installation?.archive : undefined
 					};
 				}
 			}
@@ -177,7 +177,9 @@
 				{#if upgradeError}<p class="text-error-700-300" role="alert">{upgradeError}</p>{/if}
 				{#if available && !upgrading}
 					<div class="space-y-2 rounded-container bg-surface-200-800 p-4 text-sm">
-						{#if installation.kind === 'homebrew'}
+						{#if !installation}
+							<p>Log in to the server running Linkz and upgrade Linkz there.</p>
+						{:else if installation.kind === 'homebrew'}
 							<p>
 								This updates Homebrew on the server, then upgrades Linkz. The server may restart.
 							</p>
