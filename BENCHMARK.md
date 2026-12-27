@@ -7,14 +7,14 @@
 A GitHub workflow runs the benchmark after every push to `main` and writes the results here, so they come from GitHub's shared Linux machines. Those vary a bit from run to run, and so do the numbers.
 
 <!-- results:start -->
-Measured on 2026-12-27 on AMD EPYC 9V74 80-Core Processor (4 cores, 16 GiB) with Linux: Linkz from commit `f6e4af0`, go1.27.5, 25 s idle per file size.
+Measured on 2026-12-27 on AMD EPYC 7763 64-Core Processor (4 cores, 16 GiB) with Linux: Linkz from commit `68ca552`, go1.27.5, 25 s idle per file size.
 
 | Bookmarks | File | Memory after start | CPU while idle | Memory after use | CPU for 100 loads + 20 saves |
 |---:|---:|---:|---:|---:|---:|
-| example | 1 KiB | 14 MiB | 0.0 ms/min (0.0000 %) | 15 MiB | 40 ms |
-| 1000 | 316 KiB | 17 MiB | 0.0 ms/min (0.0000 %) | 19 MiB | 190 ms |
-| 10000 | 3184 KiB | 35 MiB | 24.0 ms/min (0.0400 %) | 59 MiB | 1060 ms |
-| 50000 | 16098 KiB | 123 MiB | 24.0 ms/min (0.0400 %) | 264 MiB | 4760 ms |
+| example | 1 KiB | 14 MiB | 0.0 ms/min (0.0000 %) | 15 MiB | 50 ms |
+| 1000 | 316 KiB | 17 MiB | 24.0 ms/min (0.0400 %) | 19 MiB | 230 ms |
+| 10000 | 3193 KiB | 36 MiB | 24.0 ms/min (0.0400 %) | 51 MiB | 1520 ms |
+| 50000 | 16098 KiB | 121 MiB | 24.0 ms/min (0.0400 %) | 252 MiB | 7130 ms |
 <!-- results:end -->
 
 What the columns mean:
