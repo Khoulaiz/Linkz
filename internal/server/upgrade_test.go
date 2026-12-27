@@ -47,7 +47,7 @@ func TestUpgradeAccess(t *testing.T) {
 		})
 	}
 	w := httptest.NewRecorder()
-	NewHandler(&fakeBookmarks{}, testUI, "dev", discardLogger()).ServeHTTP(w, upgradeRequest(t))
+	NewHandler(&fakeBookmarks{}, testUI, "dev", nil, discardLogger()).ServeHTTP(w, upgradeRequest(t))
 	assert.Equal(t, http.StatusForbidden, w.Code)
 }
 

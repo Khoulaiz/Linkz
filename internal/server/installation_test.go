@@ -16,6 +16,8 @@ func TestInstallationFor(t *testing.T) {
 	}{
 		{"/opt/homebrew/Caskroom/linkz/0.4.2/Linkz", "0.4.2 (abcd)", "darwin", "arm64", installation{Kind: "homebrew", brew: "/opt/homebrew/bin/brew"}},
 		{"/custom/Caskroom/linkz/1.0.0/Linkz", "1.0.0", "linux", "amd64", installation{Kind: "homebrew", brew: "/custom/bin/brew"}},
+		{"/opt/homebrew/Cellar/linkz/1.0.0/bin/Linkz", "1.0.0", "darwin", "arm64", installation{Kind: "unknown"}},
+		{"/custom/Caskroom/linkz/1.0.0/bin/Linkz", "1.0.0", "linux", "amd64", installation{Kind: "unknown"}},
 		{"/bin/Linkz", "dev (abc)", "linux", "amd64", installation{Kind: "development"}},
 		{"/bin/Linkz", "0.5.0-SNAPSHOT-abc", "darwin", "arm64", installation{Kind: "development"}},
 		{"/bin/Linkz", "1.0.0", "linux", "amd64", installation{Kind: "standalone", Archive: "Linkz_Linux_x86_64.tar.gz"}},
@@ -30,7 +32,7 @@ func TestInstallationFor(t *testing.T) {
 }
 
 func TestInstallationOnlyForLocalWriters(t *testing.T) {
-	h := NewHandler(&fakeBookmarks{}, testUI, "dev", discardLogger())
+	h := NewHandler(&fakeBookmarks{}, testUI, "dev", nil, discardLogger())
 	for _, tc := range []struct {
 		host, remote string
 		write, want  bool

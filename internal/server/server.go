@@ -104,8 +104,10 @@ type Bookmarks interface {
 
 // NewHandler returns the linkz HTTP handler. bookmarks is served under
 // /data, ui holds the frontend files served under UIPath, and version is the
-// version of Linkz, which the UI shows. The returned handler is safe for concurrent use as long as bookmarks and ui are.
-func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, logger *slog.Logger) http.Handler {
+// version of Linkz, which the UI shows. restart requests a graceful restart
+// with the new executable after a standalone update. The handler is safe for
+// concurrent use as long as bookmarks and ui are.
+func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, restart func(string), logger *slog.Logger) http.Handler {
 	mux := http.NewServeMux()
 
 	// GET /data responds with the parsed linkz file as JSON.
@@ -154,7 +156,7 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, logger *slog.Logg
 		}
 	})
 
-	install, err := detectInstallation(version)
+	install, err := detectInstallation(version, restart)
 	if err != nil {
 		logger.Warn("cannot identify Linkz installation", "err", err)
 	}

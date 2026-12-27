@@ -45,14 +45,15 @@ export async function latestRelease(
 	return { tag: release.tag_name, archive: found ? archive : undefined };
 }
 
-/** A cask restart can disconnect the POST. Never replay it, only check the running server. */
-export async function upgradeHomebrew(
+/** A restart can disconnect the POST. Never replay it, only check the running server. */
+export async function upgradeLinkz(
 	version: string,
+	tag: string,
 	fetchFn: typeof fetch = fetch
 ): Promise<string> {
 	const response = await fetchFn('/upgrade', {
 		method: 'POST',
-		headers: { 'X-Linkz-Upgrade': '1' },
+		headers: { 'X-Linkz-Upgrade': '1', 'X-Linkz-Release': tag },
 		signal: AbortSignal.timeout(16 * 60_000)
 	}).catch(() => undefined);
 	if (response && !response.ok) {
@@ -66,8 +67,8 @@ export async function upgradeHomebrew(
 			const access = await loadAccess((url) =>
 				fetchFn(url, { cache: 'no-store', signal: AbortSignal.timeout(3000) })
 			);
-			const tag = 'v' + access.version.split(' ')[0].replace(/^v/, '');
-			if (isNewer(tag, version)) return tag;
+			const running = 'v' + access.version.split(' ')[0].replace(/^v/, '');
+			if (isNewer(running, version) && !isNewer(tag, running)) return running;
 			if (response?.status === 200) break;
 		} catch {
 			// Linkz may still be restarting.
@@ -75,6 +76,6 @@ export async function upgradeHomebrew(
 		await new Promise((resolve) => setTimeout(resolve, 2000));
 	} while (Date.now() < deadline);
 	throw new Error(
-		'Could not confirm a newer version. Check Homebrew on the server and restart Linkz if needed.'
+		'Could not confirm a newer version. Check the server log and restart Linkz if needed.'
 	);
 }

@@ -7,7 +7,7 @@
 		latestRelease,
 		releases,
 		stableTag,
-		upgradeHomebrew,
+		upgradeLinkz,
 		type Release
 	} from '#lib/updates.ts';
 	import type { Access } from '#lib/linkz.ts';
@@ -93,11 +93,11 @@
 	});
 
 	async function upgrade() {
-		if (busy || upgrading || upgraded || !available) return;
+		if (busy || upgrading || upgraded || !available || !latest) return;
 		upgrading = true;
 		upgradeError = '';
 		try {
-			upgraded = await upgradeHomebrew(version);
+			upgraded = await upgradeLinkz(version, latest.tag);
 		} catch (e) {
 			upgradeError = e instanceof Error ? e.message : 'Upgrade failed.';
 		} finally {
@@ -157,7 +157,11 @@
 							Reload Linkz
 						</button>
 					{:else if upgrading}
-						<p>Updating Homebrew and upgrading Linkz. The server may restart.</p>
+						{#if installation?.kind === 'homebrew'}
+							<p>Updating Homebrew and upgrading Linkz. The server may restart.</p>
+						{:else}
+							<p>Downloading and verifying Linkz. The server will restart.</p>
+						{/if}
 					{:else if latest}
 						<p class="font-semibold">
 							{available
@@ -200,18 +204,28 @@
 							</div>
 							{#if copyStatus}<p role="status">{copyStatus}</p>{/if}
 						{:else if installation.kind === 'standalone'}
-							<p>
-								On the server, unpack the archive, stop Linkz, replace the executable and restart
-								it.
-							</p>
 							{#if latest?.archive}
+								<p>
+									Linkz will verify the download, replace the server executable and restart. Your
+									bookmarks and settings stay in place.
+								</p>
+								<button
+									type="button"
+									class="btn preset-filled-primary-500"
+									disabled={busy || !!error || window.top !== window.self}
+									onclick={upgrade}
+								>
+									Upgrade to {latest.tag}
+								</button>
 								<a
-									class="btn preset-filled-primary-500 btn-sm"
+									class="block anchor"
 									href="{releases}/download/{latest.tag}/{latest.archive}"
 									rel="noreferrer"
 								>
-									Download {latest.archive}
+									Download {latest.archive} for manual installation
 								</a>
+							{:else}
+								<p>No matching archive is available for this server.</p>
 							{/if}
 						{:else}
 							<p>On the server, use the same method you used to install Linkz.</p>

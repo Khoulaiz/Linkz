@@ -349,7 +349,13 @@ func serve(ctx context.Context, port uint16, bindExtern bool, password, writePas
 		icons = favicon.New(logger)
 	}
 	mux.Handle(server.FaviconPath, server.NewFaviconHandler(bookmarks, icons, logger))
-	mux.Handle("/", server.NewHandler(bookmarks, ui, version, logger))
+	ctx, stop := context.WithCancel(ctx)
+	defer stop()
+	updated := make(chan string, 1)
+	mux.Handle("/", server.NewHandler(bookmarks, ui, version, func(path string) {
+		updated <- path
+		stop()
+	}, logger))
 	var handler http.Handler = mux
 	if password != "" || writePassword != "" {
 		handler = server.DigestAuth(password, writePassword, logger)(handler)
@@ -360,7 +366,13 @@ func serve(ctx context.Context, port uint16, bindExtern bool, password, writePas
 	if err := server.Serve(ctx, ln, handler, logger); err != nil {
 		return fmt.Errorf("run server: %w", err)
 	}
-	return nil
+	select {
+	case path := <-updated:
+		logger.Info("restarting updated Linkz")
+		return restartLinkz(path)
+	default:
+		return nil
+	}
 }
 
 // parseArgs parses args and the config file into opts. Flags given on the

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"context"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -10,12 +11,13 @@ import (
 
 // installation describes the running server without exposing its filesystem path.
 type installation struct {
+	direct  func(context.Context, string) error
 	brew    string // Absolute path from the running cask, never supplied by the browser.
 	Kind    string `json:"kind"`
 	Archive string `json:"archive,omitempty"`
 }
 
-func detectInstallation(version string) (installation, error) {
+func detectInstallation(version string, restart func(string)) (installation, error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return installation{Kind: "unknown"}, fmt.Errorf("locate Linkz: %w", err)
@@ -24,7 +26,21 @@ func detectInstallation(version string) (installation, error) {
 	if err != nil {
 		return installation{Kind: "unknown"}, fmt.Errorf("resolve Linkz: %w", err)
 	}
-	return installationFor(exe, version, runtime.GOOS, runtime.GOARCH), nil
+	install := installationFor(exe, version, runtime.GOOS, runtime.GOARCH)
+	if install.Kind == "standalone" && restart != nil {
+		current, err := os.Stat(exe)
+		if err != nil {
+			return install, fmt.Errorf("stat Linkz: %w", err)
+		}
+		install.direct = func(ctx context.Context, tag string) error {
+			if err := installRelease(ctx, releaseClient(), exe, current, version, tag, install.Archive); err != nil {
+				return err
+			}
+			restart(exe)
+			return nil
+		}
+	}
+	return install, nil
 }
 
 func installationFor(exe, version, platform, arch string) installation {
@@ -38,6 +54,10 @@ func installationFor(exe, version, platform, arch string) installation {
 	if (platform == "darwin" || platform == "linux") && filepath.Base(exe) == "Linkz" &&
 		filepath.Base(parent) == "linkz" && filepath.Base(room) == "Caskroom" {
 		return installation{Kind: "homebrew", brew: filepath.Join(filepath.Dir(room), "bin", "brew")}
+	}
+	// Never treat an unfamiliar Homebrew layout as a standalone install.
+	if strings.Contains(filepath.ToSlash(exe), "/Caskroom/") || strings.Contains(filepath.ToSlash(exe), "/Cellar/") {
+		return installation{Kind: "unknown"}
 	}
 	// Archive names follow .goreleaser.yaml.
 	name := map[string]string{"darwin": "Darwin", "linux": "Linux", "freebsd": "Freebsd", "windows": "Windows"}[platform]

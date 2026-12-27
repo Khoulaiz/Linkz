@@ -52,7 +52,9 @@ When an update is available, the version shows **Update**. Checking for updates 
 
 For a Homebrew installation, click **Upgrade with Homebrew** to run `brew update` and then `brew upgrade --cask linkz` on the server. Linkz may briefly disconnect while it restarts. Once the dialog confirms the new version, click **Reload Linkz**. If you started Linkz manually, restart it yourself. You can also copy the command and run it in a terminal on the server.
 
-For a standalone installation, download the matching archive, stop Linkz, replace the executable and restart it. Reload the page after upgrading.
+For a standalone installation, click **Upgrade to** followed by the version number. Linkz checks the latest stable release on GitHub, verifies the archive against GitHub’s SHA-256 digest and tests the new executable before replacing the running program. It restarts with the same arguments. Click **Reload Linkz** when the dialog confirms the new version. On macOS you may need to allow access to your online drive again.
+
+The server needs permission to write to the program folder. Windows keeps the previous executable in that folder as `.linkz-update-*.exe.previous`. You can remove it after verifying the upgrade. To update manually, download the matching archive, stop Linkz, replace the executable and restart it.
 
 Remote and read-only users can check for updates and read release notes. To use the upgrade controls, open Linkz via `localhost` on the server with write access. You can also log in to the server via SSH and upgrade Linkz there.
 
