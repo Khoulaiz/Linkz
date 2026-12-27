@@ -31,6 +31,10 @@
 	});
 
 	const file = $derived(linkzData.file);
+	// A reverse proxy can make a remote request look local to the server.
+	const localAccess = $derived(
+		['localhost', '127.0.0.1', '[::1]'].includes(page.url.hostname) ? linkzData.access : undefined
+	);
 	const counts = $derived(file ? countBookmarks(file.bookmarks) : undefined);
 	const folders = $derived(file ? folderTree(file.bookmarks) : []);
 	// The folder shown by /ui/<id>; undefined on the root route.
@@ -80,10 +84,10 @@
 					<!-- On a phone, the version goes below the title: no room next to it. -->
 					<span class="flex max-md:flex-col md:items-center md:gap-2">
 						<h1 class="h4 max-md:leading-tight">Linkz</h1>
-						{#if linkzData.access?.installation}
+						{#if localAccess?.installation}
 							<UpdateDialog
-								version={linkzData.access.version}
-								installation={linkzData.access.installation}
+								version={localAccess.version}
+								installation={localAccess.installation}
 								bind:open={updatesOpen}
 							/>
 						{:else if linkzData.version}
@@ -134,11 +138,14 @@
 	<main class="flex-1 bg-black/5 px-4 py-6 dark:bg-black/25 {folders.length ? 'max-md:ps-10' : ''}">
 		{#if linkzData.upgradeRequired}
 			<div class="mb-4 card preset-tonal-warning p-4" role="alert">
-				This bookmark file is read-only. Please upgrade the Linkz server to make changes.
-				{#if linkzData.access?.installation}
+				This bookmark file is read-only.
+				{#if localAccess?.installation}
+					Upgrade the Linkz server to make changes.
 					<button class="btn preset-tonal btn-sm" onclick={() => (updatesOpen = true)}>
-						How to upgrade
+						Check for updates
 					</button>
+				{:else}
+					To make changes, log in to the server running Linkz and upgrade Linkz there.
 				{/if}
 			</div>
 		{/if}

@@ -119,7 +119,7 @@
 				class="max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto card bg-surface-100-900 p-6 shadow-xl"
 			>
 				<Dialog.Title class="h4">Linkz updates</Dialog.Title>
-				<Dialog.Description class="text-sm">Installed version {version}</Dialog.Description>
+				<Dialog.Description class="text-sm">Server version {version}</Dialog.Description>
 				<div class="space-y-2 text-sm" role="status">
 					{#if latest}
 						<p class="font-semibold">
@@ -137,48 +137,40 @@
 							Could not check for updates. {error}
 						</p>{/if}
 				</div>
-				<div class="space-y-2 rounded-container bg-surface-200-800 p-4 text-sm">
-					{#if installation.kind === 'homebrew'}
-						<p>
-							Homebrew manages this installation. Run this command in Terminal to upgrade Linkz.
-						</p>
-						<div class="flex flex-wrap items-center justify-between gap-2">
-							<code class="select-all">{brew}</code>
-							<button type="button" class="btn preset-tonal btn-sm" onclick={copy}>
-								Copy command
-							</button>
-						</div>
-						{#if copyStatus}<p role="status">{copyStatus}</p>{/if}
-					{:else if development}
-						<p>
-							This is a development build. Update your source and rebuild with <code>
-								task build
-							</code>.
-						</p>
-					{:else if installation.kind === 'standalone'}
-						<p>
-							For a standalone installation, unpack the archive, stop Linkz, replace the executable
-							and restart it.
-						</p>
-						{#if available && latest?.archive}
-							<a
-								class="btn preset-filled-primary-500 btn-sm"
-								href="{releases}/download/{latest.tag}/{latest.archive}"
-								rel="noreferrer"
-							>
-								Download {latest.archive}
-							</a>
+				{#if available}
+					<div class="space-y-2 rounded-container bg-surface-200-800 p-4 text-sm">
+						<p>Log in to the server running Linkz to upgrade it.</p>
+						{#if installation.kind === 'homebrew'}
+							<p>Run this Homebrew command in a terminal on that server.</p>
+							<div class="flex flex-wrap items-center justify-between gap-2">
+								<code class="select-all">{brew}</code>
+								<button type="button" class="btn preset-tonal btn-sm" onclick={copy}>
+									Copy command
+								</button>
+							</div>
+							{#if copyStatus}<p role="status">{copyStatus}</p>{/if}
+						{:else if installation.kind === 'standalone'}
+							<p>
+								For a standalone installation, unpack the archive, stop Linkz, replace the
+								executable and restart it.
+							</p>
+							{#if latest?.archive}
+								<a
+									class="btn preset-filled-primary-500 btn-sm"
+									href="{releases}/download/{latest.tag}/{latest.archive}"
+									rel="noreferrer"
+								>
+									Download {latest.archive}
+								</a>
+							{/if}
+						{:else}
+							<p>Use the same method you used to install Linkz.</p>
 						{/if}
-					{:else}
-						<p>
-							Use the same method you used to install Linkz, or ask your administrator to upgrade
-							it.
-						</p>
-					{/if}
-					<a class="block anchor" href={releases} target="_blank" rel="noreferrer">
-						All releases on GitHub
-					</a>
-				</div>
+					</div>
+				{/if}
+				<a class="block anchor" href={releases} target="_blank" rel="noreferrer">
+					All releases on GitHub
+				</a>
 				{#if !development}
 					<label class="flex items-center gap-2 text-sm">
 						<input
