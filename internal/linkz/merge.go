@@ -37,6 +37,8 @@ func Merge(base, ours, theirs *File) *File {
 		} // else deleted on our side
 	}
 	for g, on := range o.nodes {
+		// shortcut: without tombstones, a local addition deleted elsewhere can return.
+		// Revisit if deletions must always propagate across devices.
 		if _, ok := t.nodes[g]; !ok && !unchanged(b, on) {
 			picks[g] = on
 		} // else in theirs, or deleted on their side

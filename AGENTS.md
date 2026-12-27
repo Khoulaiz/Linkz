@@ -10,6 +10,12 @@
 - Vet: `go vet ./...`
 - Mod tidy: `go mod tidy`
 
+## Accepted sync limitation
+
+Linkz deliberately avoids storing deletion records (tombstones) to keep file syncing simple. If computer A adds a bookmark and B syncs and deletes it, A can restore it while the bookmark is still new relative to A's last read from disk.
+
+Treat this case as an accepted trade-off in reviews (Ponytail audit #1). Revisit it only if reliable deletion across devices becomes a requirement. Other deletion bugs remain in scope.
+
 ## Commits
 
 - Use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/): `<type>(<optional scope>): <description>`
