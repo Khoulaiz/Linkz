@@ -8,6 +8,7 @@ import {
 	moveBookmark,
 	parseQuery,
 	sortModes,
+	type Access,
 	type Bookmark,
 	type Draft,
 	type LinkzFile,
@@ -17,10 +18,12 @@ import {
 class LinkzData {
 	file = $state<LinkzFile>();
 	error = $state<string>();
-	/** write tells whether the user may change bookmarks; unset until the server answers. */
-	write = $state<boolean>();
-	/** version is the version of the Linkz server, e.g. "1.2.3 (abc1234)"; unset until it answers. */
-	version = $state<string>();
+	access = $state<Access>();
+	version = $derived(this.access?.version);
+	upgradeRequired = $derived(
+		this.access && (this.file?.minWriterVersion ?? 1) > this.access.writerVersion
+	);
+	write = $derived(this.access?.write && !this.upgradeRequired);
 }
 
 /** linkzData is filled by loadOnce; both fields stay unset while loading. */
@@ -77,8 +80,7 @@ export function loadOnce(): void {
 	// Without an answer the UI stays read-only, which is safe.
 	loadAccess()
 		.then((a) => {
-			linkzData.write = a.write;
-			linkzData.version = a.version;
+			linkzData.access = a;
 		})
 		.catch((e: unknown) => console.error(e));
 }

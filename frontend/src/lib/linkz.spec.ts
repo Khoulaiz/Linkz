@@ -283,11 +283,12 @@ describe('loadAccess', () => {
 	it('returns whether the user may write, and the version', async () => {
 		const fetchFn = async (input: RequestInfo | URL) => {
 			expect(input).toBe('/access');
-			return new Response('{"write":false,"version":"1.2.3 (abc1234)"}');
+			return new Response('{"write":false,"version":"1.2.3 (abc1234)","writerVersion":2}');
 		};
 
 		await expect(loadAccess(fetchFn as typeof fetch)).resolves.toEqual({
 			write: false,
+			writerVersion: 2,
 			version: '1.2.3 (abc1234)'
 		});
 	});

@@ -155,12 +155,13 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, logger *slog.Logg
 	})
 
 	// GET /access responds with what the user may do and the version of
-	// Linkz: {"write": bool, "version": "..."}.
+	// Linkz, including the file format its writer supports.
 	mux.HandleFunc("GET /access", func(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusOK, struct {
-			Write   bool   `json:"write"`
-			Version string `json:"version"`
-		}{CanWrite(r.Context()), version}, logger)
+			Write         bool   `json:"write"`
+			Version       string `json:"version"`
+			WriterVersion int    `json:"writerVersion"`
+		}{CanWrite(r.Context()), version, linkz.WriterVersion}, logger)
 	})
 
 	// GET /login redirects to the UI page in the query parameter next, or to
@@ -328,7 +329,7 @@ func writeError(w http.ResponseWriter, r *http.Request, err error, logger *slog.
 		errors.Is(err, linkz.ErrInvalidDate), errors.Is(err, linkz.ErrInvalidDays):
 		status = http.StatusBadRequest
 	case errors.Is(err, linkz.ErrDuplicateTag), errors.Is(err, linkz.ErrNotAFolder),
-		errors.Is(err, linkz.ErrMoveIntoItself), errors.Is(err, ErrConflict):
+		errors.Is(err, linkz.ErrMoveIntoItself), errors.Is(err, linkz.ErrUpgradeRequired), errors.Is(err, ErrConflict):
 		status = http.StatusConflict
 	default:
 		logger.Error("change bookmarks", "path", r.URL.Path, "err", err)

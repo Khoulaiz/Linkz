@@ -44,7 +44,7 @@
 </svelte:head>
 
 <h2 class="sr-only" tabindex="-1" bind:this={heading}>New bookmark</h2>
-{#if linkzData.write === false}
+{#if linkzData.write === false && !linkzData.upgradeRequired}
 	<div class="mb-6 card preset-tonal-warning p-4">
 		<p>Adding bookmarks needs the write password.</p>
 		<a

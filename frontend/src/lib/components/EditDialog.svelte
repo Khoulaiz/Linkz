@@ -176,6 +176,11 @@
 		<Dialog.Backdrop class="fixed inset-0 z-50 bg-surface-950/50" />
 		<Dialog.Positioner class="fixed inset-0 z-50 flex items-center justify-center p-4">
 			<Dialog.Content class="w-full max-w-lg card bg-surface-100-900 p-6 shadow-xl">
+				{#if linkzData.upgradeRequired}
+					<p class="mb-4 card preset-tonal-warning p-2 text-sm" role="alert">
+						This file is now read-only. Copy any unsaved edits before upgrading Linkz.
+					</p>
+				{/if}
 				{#if confirming}
 					<div class="space-y-4">
 						<Dialog.Title class="h4">Delete folder?</Dialog.Title>
@@ -200,7 +205,7 @@
 							<button
 								type="button"
 								class="btn preset-filled-error-500"
-								disabled={busy}
+								disabled={busy || linkzData.upgradeRequired}
 								onclick={remove}
 							>
 								{busy ? 'Deleting…' : `Delete ${plural(contents.links, 'bookmark')}`}
@@ -345,7 +350,7 @@
 								<button
 									type="button"
 									class="btn preset-filled-error-500"
-									disabled={busy}
+									disabled={busy || linkzData.upgradeRequired}
 									onclick={remove}
 								>
 									Delete
@@ -354,7 +359,11 @@
 							<Dialog.CloseTrigger type="button" class="ms-auto btn preset-tonal">
 								Cancel
 							</Dialog.CloseTrigger>
-							<button type="submit" class="btn preset-filled-primary-500" disabled={busy}>
+							<button
+								type="submit"
+								class="btn preset-filled-primary-500"
+								disabled={busy || linkzData.upgradeRequired}
+							>
 								{busy ? 'Saving…' : creating ? 'Create' : 'Save'}
 							</button>
 						</footer>

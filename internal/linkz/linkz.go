@@ -23,7 +23,13 @@ import (
 
 const schemaURL = "linkz_file.json"
 
+// WriterVersion is the file format this writer supports, independent of the app release.
+// Version 1 predates the marker. Bump only for changes older writers cannot preserve.
+const WriterVersion = 2
+
 var (
+	// ErrUpgradeRequired means the file can only be opened read-only.
+	ErrUpgradeRequired = errors.New("this bookmark file is read-only. Please upgrade Linkz to make changes")
 	// ErrInvalidJSON is returned when a linkz file is not well-formed JSON.
 	ErrInvalidJSON = errors.New("invalid JSON")
 	// ErrSchemaViolation is returned when a linkz file does not match the schema.
@@ -32,11 +38,15 @@ var (
 
 // File is the top-level structure of a linkz file. See schema.LinkzFileJSON.
 type File struct {
-	Bookmarks []Bookmark `json:"bookmarks"`
+	MinWriterVersion int        `json:"minWriterVersion,omitzero,case:strict"`
+	Bookmarks        []Bookmark `json:"bookmarks"`
 	// Unknown keeps members the schema allows but File does not know, so a
 	// rewritten file does not lose them.
 	Unknown jsontext.Value `json:",embed"`
 }
+
+// NeedsUpgrade reports whether writing the file could lose newer data.
+func (f *File) NeedsUpgrade() bool { return f.MinWriterVersion > WriterVersion }
 
 // Bookmark is a single bookmark, or a folder of bookmarks when Children is
 // not nil; an empty folder has an empty, non-nil Children.
@@ -129,6 +139,12 @@ func Parse(name string, data []byte) (*File, error) {
 	}
 
 	if err := sch.Validate(inst); err != nil {
+		// A newer format may also contain fields this reader cannot decode.
+		root, _ := inst.(map[string]any)
+		version, _ := root["minWriterVersion"].(json.Number)
+		if n, e := version.Int64(); e == nil && n > WriterVersion {
+			return nil, fmt.Errorf("%s requires writer version %d: %w", name, n, ErrUpgradeRequired)
+		}
 		var verr *jsonschema.ValidationError
 		if !errors.As(err, &verr) {
 			return nil, fmt.Errorf("validate %s: %w", name, err)

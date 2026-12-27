@@ -79,7 +79,7 @@ func Merge(base, ours, theirs *File) *File {
 		}
 		return out
 	}
-	return &File{Bookmarks: build(""), Unknown: theirs.Unknown}
+	return &File{MinWriterVersion: theirs.MinWriterVersion, Bookmarks: build(""), Unknown: theirs.Unknown}
 }
 
 // node is a bookmark without its children (a folder keeps an empty, non-nil

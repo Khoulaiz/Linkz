@@ -61,6 +61,11 @@
   "title": "Linkz Bookmark File Schema",
   "type": "object",
   "properties": {
+    "minWriterVersion": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "Minimum Linkz writer version needed to change this file. Missing means legacy version 1. Readers with an older writer must leave the file untouched."
+    },
     "bookmarks": {
       "type": "array",
       "items": {

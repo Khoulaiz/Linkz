@@ -16,6 +16,7 @@ import (
 func TestParseExample(t *testing.T) {
 	f, err := Parse("linkz.json", example.LinkzJSON)
 	require.NoError(t, err)
+	assert.Equal(t, WriterVersion, f.MinWriterVersion)
 
 	require.Len(t, f.Bookmarks, 1)
 	g := f.Bookmarks[0]
@@ -24,6 +25,38 @@ func TestParseExample(t *testing.T) {
 	require.Len(t, g.Children, 2)
 	assert.Equal(t, "https://mail.google.com", g.Children[0].URL)
 	assert.Equal(t, []string{"translate", "language"}, g.Children[1].Tags)
+}
+
+func TestWriterVersion(t *testing.T) {
+	_, err := Parse("future.json", []byte(`{"minWriterVersion":3,"bookmarks":[{"newKind":true}]}`))
+	require.ErrorIs(t, err, ErrUpgradeRequired)
+
+	for _, tc := range []struct {
+		name, prefix string
+		wantErr      error
+	}{
+		{"legacy", "", nil},
+		{"older", `"minWriterVersion":1,`, nil},
+		{"current", `"minWriterVersion":2,`, nil},
+		{"newer", `"minWriterVersion":3,`, ErrUpgradeRequired},
+		{"zero", `"minWriterVersion":0,`, ErrSchemaViolation},
+		{"fraction", `"minWriterVersion":1.5,`, ErrSchemaViolation},
+		{"string", `"minWriterVersion":"2",`, ErrSchemaViolation},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f, err := Parse("test.json", []byte(`{`+tc.prefix+`"bookmarks":[]}`))
+			if tc.wantErr == ErrSchemaViolation {
+				require.ErrorIs(t, err, tc.wantErr)
+				return
+			}
+			require.NoError(t, err)
+			data, err := Encode(f)
+			require.ErrorIs(t, err, tc.wantErr)
+			if err == nil {
+				assert.JSONEq(t, `{"minWriterVersion":2,"bookmarks":[]}`, string(data))
+			}
+		})
+	}
 }
 
 func TestParseFields(t *testing.T) {

@@ -175,7 +175,7 @@ func TestHandler(t *testing.T) {
 		{name: "ui files not at root", method: http.MethodGet, path: "/robots.txt", wantStatus: http.StatusNotFound},
 		{name: "unknown path", method: http.MethodGet, path: "/nope", wantStatus: http.StatusNotFound},
 		{name: "root", method: http.MethodGet, path: "/", wantStatus: http.StatusNotFound},
-		{name: "access without auth allows writing", method: http.MethodGet, path: "/access", wantStatus: http.StatusOK, wantContentType: "application/json", wantBody: "{\"write\":true,\"version\":\"1.2.3\"}\n"},
+		{name: "access without auth allows writing", method: http.MethodGet, path: "/access", wantStatus: http.StatusOK, wantContentType: "application/json", wantBody: "{\"write\":true,\"version\":\"1.2.3\",\"writerVersion\":2}\n"},
 		{name: "login redirects to next", method: http.MethodGet, path: "/login?next=/ui/f1", wantStatus: http.StatusSeeOther, wantLocation: "/ui/f1"},
 		{name: "login redirects to ui by default", method: http.MethodGet, path: "/login", wantStatus: http.StatusSeeOther, wantLocation: "/ui/"},
 		{name: "login never redirects away", method: http.MethodGet, path: "/login?next=https://evil.example/ui/", wantStatus: http.StatusSeeOther, wantLocation: "/ui/"},

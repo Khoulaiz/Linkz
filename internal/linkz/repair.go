@@ -80,7 +80,12 @@ func underscoreSpace(r rune) rune {
 
 // Encode returns f as an indented linkz file, ending in a newline.
 func Encode(f *File) ([]byte, error) {
-	data, err := jsonv2.Marshal(f, jsontext.WithIndent("  "))
+	if f.NeedsUpgrade() {
+		return nil, ErrUpgradeRequired
+	}
+	out := *f
+	out.MinWriterVersion = WriterVersion
+	data, err := jsonv2.Marshal(&out, jsontext.WithIndent("  "))
 	if err != nil {
 		return nil, fmt.Errorf("encode linkz file: %w", err)
 	}

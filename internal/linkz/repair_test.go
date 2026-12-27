@@ -98,7 +98,7 @@ func TestRepairNestedAndDuplicates(t *testing.T) {
 }
 
 func TestEncodeKeepsUnknownMembers(t *testing.T) {
-	data := []byte(`{"version":2,"bookmarks":[{"guid":"9m4e2mr0ui3e8a215n4g","url":"u","icon":{"emoji":"x"},` +
+	data := []byte(`{"version":2,"minWriterVersion":2,"bookmarks":[{"guid":"9m4e2mr0ui3e8a215n4g","url":"u","icon":{"emoji":"x"},` +
 		`"children":[{"url":"c","color":"red"}]}]}`)
 	f, err := Parse("f.json", data)
 	require.NoError(t, err)

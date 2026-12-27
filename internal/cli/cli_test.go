@@ -1118,6 +1118,56 @@ func newTestStore(t *testing.T, dir string) (*store, string) {
 	return s, path
 }
 
+func TestNewerWriterReadOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	original := []byte(`{"minWriterVersion":3,"bookmarks":[{"url":"https://future.example"}]}`)
+	require.NoError(t, os.WriteFile(path, original, 0o600))
+	loaded, err := loadLinkzFile(path, "secret")
+	require.NoError(t, err)
+	assert.NotEmpty(t, loaded.File.Bookmarks[0].GUID)
+	assert.False(t, loaded.Encrypted)
+	var out bytes.Buffer
+	require.NoError(t, writeSummary(&out, testVersion, "", loaded, "http://localhost/"))
+	assert.Contains(t, out.String(), "upgrade Linkz")
+
+	s, err := newStore(loaded, "secret")
+	require.NoError(t, err)
+	req := httptest.NewRequest(http.MethodDelete, "/bookmarks/"+loaded.File.Bookmarks[0].GUID, nil)
+	rec := httptest.NewRecorder()
+	server.NewHandler(s, os.DirFS(t.TempDir()), testVersion, slog.New(slog.DiscardHandler)).ServeHTTP(rec, req)
+	assert.Equal(t, http.StatusConflict, rec.Code)
+	assert.Contains(t, rec.Body.String(), "upgrade Linkz")
+	assert.True(t, s.HasURL("https://future.example"))
+	assert.Equal(t, original, mustReadFile(t, path))
+}
+
+func TestNewerWriterArrivesOnDisk(t *testing.T) {
+	for _, when := range []string{"poll", "save"} {
+		t.Run(when, func(t *testing.T) {
+			s, path := newTestStore(t, t.TempDir())
+			_, err := s.AddLink("", "", "https://local.example", "", nil, "")
+			require.NoError(t, err)
+			assert.Contains(t, string(mustReadFile(t, path)), `"minWriterVersion": 2`)
+			future := []byte(`{"minWriterVersion":3,"bookmarks":[{"url":"https://future.example"}]}`)
+			require.NoError(t, os.WriteFile(path, future, 0o600))
+			logger := slog.New(slog.DiscardHandler)
+			if when == "poll" {
+				s.Poll(logger)
+			}
+			_, err = s.AddFolder("", "draft", "", 0)
+			require.ErrorIs(t, err, linkz.ErrUpgradeRequired)
+			assert.True(t, s.HasURL("https://future.example"))
+			assert.Equal(t, future, mustReadFile(t, path))
+
+			require.NoError(t, os.WriteFile(path, []byte(linkzJSON("compatible")), 0o600))
+			s.Poll(logger)
+			_, err = s.AddTag(testGUID, "works")
+			require.NoError(t, err)
+			assert.False(t, s.HasURL("https://future.example"))
+		})
+	}
+}
+
 func TestStoreAddTag(t *testing.T) {
 	s, path := newTestStore(t, t.TempDir())
 

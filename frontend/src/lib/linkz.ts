@@ -37,6 +37,7 @@ export function sortLinks(links: Bookmark[], mode: SortMode): Bookmark[] {
 }
 
 export interface LinkzFile {
+	minWriterVersion?: number;
 	bookmarks: Bookmark[];
 }
 
@@ -204,6 +205,7 @@ export async function loadLinkz(fetchFn: typeof fetch = fetch): Promise<LinkzFil
 
 /** Access is what the server answers to GET /access. */
 export interface Access {
+	writerVersion: number;
 	/** write tells whether the user may change bookmarks. */
 	write: boolean;
 	/** version is the version of Linkz, e.g. "1.2.3 (abc1234)". */

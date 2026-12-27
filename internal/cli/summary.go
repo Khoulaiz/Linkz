@@ -24,6 +24,9 @@ func writeSummary(w io.Writer, version, configFile string, loaded *loadedFile, u
 	}
 	links, folders := countBookmarks(loaded.File.Bookmarks)
 	repaired := ""
+	if loaded.File.NeedsUpgrade() {
+		repaired = fmt.Sprintf("  Read-only:    Please upgrade Linkz to edit this file (requires writer version %d).\n", loaded.File.MinWriterVersion)
+	}
 	if n := loaded.Repaired; n > 0 {
 		result := "file rewritten"
 		if loaded.RewriteErr != nil {

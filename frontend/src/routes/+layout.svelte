@@ -97,7 +97,7 @@
 				{/if}
 			</AppBar.Headline>
 			<AppBar.Trail class="flex items-center gap-2">
-				{#if linkzData.write === false}
+				{#if linkzData.write === false && !linkzData.upgradeRequired}
 					<!-- Outside the app: the server asks for the write password and comes back. -->
 					<a
 						href="/login?next={encodeURIComponent(page.url.pathname)}"
@@ -109,7 +109,7 @@
 					</a>
 				{/if}
 				{#if mounted}
-					<BookmarkletDialog />
+					{#if !linkzData.upgradeRequired}<BookmarkletDialog />{/if}
 					<AppearanceControls />
 					{#if linkzData.write}
 						<!-- Settings hold the passwords, so only writers see them. -->
@@ -124,6 +124,11 @@
      the cards stand out. -->
 	<!-- max-md:ps-10 keeps the cards clear of the drawer's tab on the left edge. -->
 	<main class="flex-1 bg-black/5 px-4 py-6 dark:bg-black/25 {folders.length ? 'max-md:ps-10' : ''}">
+		{#if linkzData.upgradeRequired}
+			<div class="mb-4 card preset-tonal-warning p-4" role="alert">
+				This bookmark file is read-only. Please upgrade Linkz on this computer to make changes.
+			</div>
+		{/if}
 		{#if linkzData.error}
 			<div class="card preset-tonal-error p-4" role="alert">
 				<p class="font-semibold">Could not load bookmarks</p>

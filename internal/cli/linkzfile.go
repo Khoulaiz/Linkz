@@ -127,6 +127,12 @@ func (l linkzLock) load(path, password string) (*loadedFile, error) {
 	}
 
 	loaded.File = f
+	// The UI needs unique IDs even when repairs can only be made in memory.
+	repaired := linkz.Repair(f, time.Now().UTC().Truncate(time.Millisecond))
+	if f.NeedsUpgrade() {
+		return loaded, nil
+	}
+	loaded.Repaired = repaired
 	// A plain file is always rewritten, to encrypt it.
 	if password != "" && loaded.Key == nil {
 		if loaded.Key, err = vault.NewKey(password); err != nil {
@@ -134,11 +140,13 @@ func (l linkzLock) load(path, password string) (*loadedFile, error) {
 		}
 		loaded.Encrypted = true
 	}
-	loaded.Repaired = linkz.Repair(f, time.Now().UTC().Truncate(time.Millisecond))
 	if loaded.Repaired == 0 && !loaded.Encrypted {
 		return loaded, nil
 	}
 	loaded.RewriteErr = l.rewrite(loaded, f)
+	if loaded.RewriteErr == nil {
+		f.MinWriterVersion = linkz.WriterVersion
+	}
 	return loaded, nil
 }
 
@@ -323,7 +331,7 @@ func (s *store) Poll(logger *slog.Logger) {
 	loaded, merged, err := s.merge(lock, s.loaded.File)
 	var wrote bool
 	var writeErr error
-	if err == nil {
+	if err == nil && !loaded.File.NeedsUpgrade() {
 		wrote, writeErr = s.writeMerged(lock, merged)
 	}
 	lock.release(&writeErr)
@@ -493,6 +501,9 @@ func (s *store) change(original *linkz.Bookmark, fn func(f *linkz.File) error) e
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	if s.loaded.File.NeedsUpgrade() {
+		return linkz.ErrUpgradeRequired
+	}
 	if err := checkOriginal(s.loaded.File, original); err != nil {
 		return err
 	}
@@ -534,6 +545,10 @@ func (s *store) save(f *linkz.File, original *linkz.Bookmark) (err error) {
 		base, before := s.base, s.loaded.File
 		if _, f, err = s.merge(lock, f); err != nil {
 			return fmt.Errorf("%w: %w", ErrLinkzFileChanged, err)
+		}
+		if s.loaded.File.NeedsUpgrade() {
+			s.send(server.Event{Type: server.EventReload})
+			return linkz.ErrUpgradeRequired
 		}
 		if err := checkOriginal(s.loaded.File, original); err != nil {
 			// Preserve unrelated local changes just as Poll would, without the draft.
@@ -577,7 +592,11 @@ func (s *store) merge(lock linkzLock, ours *linkz.File) (*loadedFile, *linkz.Fil
 	if err != nil {
 		return nil, nil, fmt.Errorf("encode linkz file: %w", err)
 	}
-	merged := linkz.Merge(s.base, ours, theirs.File)
+	// Never carry data across a read-only format change in either direction.
+	merged := theirs.File
+	if !ours.NeedsUpgrade() && !theirs.File.NeedsUpgrade() {
+		merged = linkz.Merge(s.base, ours, theirs.File)
+	}
 	s.loaded, s.base, s.data = theirs, theirs.File, data
 	s.seen = fileStamp{size: theirs.Size, modTime: theirs.ModTime}
 	return theirs, merged, nil
@@ -586,6 +605,7 @@ func (s *store) merge(lock linkzLock, ours *linkz.File) (*loadedFile, *linkz.Fil
 // write writes f as the linkz file and makes it the served one. Callers hold
 // mu.
 func (s *store) write(lock linkzLock, f *linkz.File) error {
+	f.MinWriterVersion = max(f.MinWriterVersion, linkz.WriterVersion)
 	data, err := jsonv2.Marshal(f)
 	if err != nil {
 		return fmt.Errorf("encode linkz file: %w", err)

@@ -148,6 +148,7 @@ You can also change the settings in the web page: the gear button in the top rig
 
 Good to know:
 
+- **Upgrade Linkz on every computer.** The `minWriterVersion` field tells Linkz which file format it must support to save changes. Existing files without the field still work. Linkz adds it on the next save. If the file needs a newer writer, Linkz shows the bookmarks it can read and asks you to upgrade. It leaves the file untouched, even if you configured encryption. Releases from before this check ignore the field.
 - **Keep the password safe.** Without it, nobody can open the file again. It is stored as plain text in `config.toml`, so don't share that file.
 - **Read an encrypted file:** `Linkz -decrypt` prints it decrypted.
 - **On a Mac, allow the access to the online drive.** If the file is in the folder of an online drive such as Proton Drive, macOS may ask whether Linkz may access it. The question only appears on the desktop of that Mac, not over ssh. Until you click "Allow", Linkz runs, but its web page does not load, and the log says that it is still waiting to open the file. So if Linkz does not answer after you installed it, log in to the desktop and look for this question. It may come again after an upgrade.
