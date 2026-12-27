@@ -15,7 +15,7 @@ Linkz keeps them in a single file that belongs to you. Every computer runs its o
 - **Find bookmarks fast.** The search field is ready to type in as soon as the page opens, and Return opens what you found. You can also search by tag.
 - **Add bookmarks easily.** Click a button in your browser's bookmarks bar (a bookmarklet) to save the page you are on, or drag a link onto Linkz.
 - **The same new tab page everywhere.** Linkz is a normal web page, so it works in any modern browser.
-- **Profiles through folders.** Every folder has its own URL. Use the address of your "Work" folder in one browser and "Private" in another.
+- **Profiles through folders.** Every folder has its own URL, so you can choose a different start folder for each browser or each profile in the same browser. Set your work profile to open the "Work" folder and your personal profile to open "Private". This keeps work and personal bookmarks separate on your start pages while every profile can still access all your bookmarks.
 
 ## Getting started
 
@@ -38,22 +38,100 @@ Then open <http://localhost:8888/>. To start with your own bookmarks, see [Bring
 
 ### Install from GitHub
 
-Download the archive for your system from [GitHub Releases](https://github.com/Khoulaiz/Linkz/releases/latest) and unpack the whole archive. On macOS choose `Linkz_Darwin_arm64.tar.gz` for Apple silicon or `Linkz_Darwin_x86_64.tar.gz` for Intel.
+Run these steps on the computer that will serve your bookmarks, using the account that will run Linkz. You don't need administrator privileges.
 
-Run the command for your platform in the unpacked folder as your regular user.
+#### 1. Download and unpack the release
+
+Open [GitHub Releases](https://github.com/Khoulaiz/Linkz/releases/latest). Under **Assets**, download the archive for your operating system and processor. Skip the two **Source code** downloads.
+
+| System | Archive |
+| --- | --- |
+| macOS, Apple silicon | `Linkz_Darwin_arm64.tar.gz` |
+| macOS, Intel | `Linkz_Darwin_x86_64.tar.gz` |
+| Linux | `Linkz_Linux_x86_64.tar.gz`, `Linkz_Linux_arm64.tar.gz` or `Linkz_Linux_i386.tar.gz` |
+| FreeBSD | `Linkz_Freebsd_x86_64.tar.gz`, `Linkz_Freebsd_arm64.tar.gz` or `Linkz_Freebsd_i386.tar.gz` |
+| Windows | `Linkz_Windows_x86_64.zip`, `Linkz_Windows_arm64.zip` or `Linkz_Windows_i386.zip` |
+
+On Linux and FreeBSD, run `uname -m`. Choose `x86_64` for `amd64` or `x86_64`, `arm64` for `aarch64` or `arm64`, and `i386` for 32-bit x86. On Windows, check **Settings → System → About → System type**. Choose `x86_64` for x64, `arm64` for ARM64, or `i386` for 32-bit x86.
+
+Extract the **whole archive** into its own folder. Keep the directory structure intact.
+
+- **macOS** — Double-click the archive in Finder.
+- **Linux and FreeBSD** — In an empty folder, run `tar -xzf` followed by the path to your archive, for example `tar -xzf ~/Downloads/Linkz_Linux_x86_64.tar.gz`.
+- **Windows** — Right-click the ZIP and choose **Extract All**.
+
+Open Terminal or PowerShell in the folder containing both the executable (`Linkz` or `Linkz.exe`) and the `install` directory. Run the remaining commands from there.
+
+#### 2. If switching from Homebrew, uninstall the Linkz cask
+
+**Skip this step for a fresh install or a standalone update.** Keep your config and bookmark files. If you stored either inside the Homebrew cask directory, move them out first and update `linkz_file` to point to the new location.
+
+On **Linux only**, if you enabled automatic startup with Homebrew, remove its systemd service before uninstalling the cask.
+
+```sh
+sh install/linux/uninstall.sh
+```
+
+On **macOS and Linux**, uninstall the cask before running the standalone installer. On macOS this also removes the old LaunchAgent.
+
+```sh
+brew uninstall --cask linkz
+```
+
+#### 3. Set up your bookmarks
+
+If you already have a working [config file](#configuration) with `linkz_file` set, skip to step 4. The installer uses your existing files.
+
+For a **fresh start**, run the block for your platform. It creates an empty bookmark file and a minimal config in your home folder, leaving existing files untouched.
+
+**macOS, Linux and FreeBSD** (in sh, Bash or zsh)
+
+```sh
+mkdir -p "$HOME/.config/linkz" "$HOME/bookmarks"
+if [ ! -e "$HOME/bookmarks/linkz.json" ]; then
+  printf '%s\n' '{"bookmarks":[]}' > "$HOME/bookmarks/linkz.json"
+fi
+if [ ! -e "$HOME/.config/linkz/config.toml" ]; then
+  printf '%s\n' 'linkz_file = "~/bookmarks/linkz.json"' > "$HOME/.config/linkz/config.toml"
+fi
+```
+
+**Windows** (in PowerShell)
+
+```powershell
+New-Item -ItemType Directory -Force -Path "$HOME\.config\linkz", "$HOME\bookmarks" | Out-Null
+if (!(Test-Path "$HOME\bookmarks\linkz.json")) {
+    Set-Content "$HOME\bookmarks\linkz.json" '{"bookmarks":[]}' -Encoding ASCII
+}
+if (!(Test-Path "$HOME\.config\linkz\config.toml")) {
+    Set-Content "$HOME\.config\linkz\config.toml" 'linkz_file = "~/bookmarks/linkz.json"' -Encoding ASCII
+}
+```
+
+If you already had a config file, check that it contains an active `linkz_file` setting. The example config has a leading `#` on that line. Remove it to enable the setting.
+
+To use an **existing bookmark file** elsewhere, edit `~/.config/linkz/config.toml` (on Windows, `%USERPROFILE%\.config\linkz\config.toml`). Set `linkz_file` to the file's full path. Use forward slashes even on Windows, for example `linkz_file = "C:/Users/Alex/Documents/linkz.json"`. For an encrypted file, also set `linkz_password`.
+
+#### 4. Install and start Linkz
+
+If you started Linkz manually, stop it with Ctrl+C in its terminal. Run **one** command below from the unpacked folder. On macOS, use Terminal while logged in to the desktop. Linux needs a running systemd user session. FreeBSD needs access to your user crontab.
 
 | Platform | Command | Installed program |
 | --- | --- | --- |
 | macOS | `sh install/macosx/install.sh` | `~/bin/Linkz` or `~/.local/bin/Linkz` |
-| Linux with systemd | `sh install/linux/install.sh` | `~/.local/bin/Linkz` |
+| Linux | `sh install/linux/install.sh` | `~/.local/bin/Linkz` |
 | FreeBSD | `sh install/freebsd/install.sh` | `~/bin/Linkz` |
 | Windows (PowerShell) | `powershell -ExecutionPolicy Bypass -File install\windows\install.ps1` | `%LOCALAPPDATA%\Programs\Linkz\Linkz.exe` |
 
-The installer copies the program, adds its directory to your PATH if needed, and [sets up automatic startup](#start-at-login). On Unix it updates your shell profile. On Windows it updates your user PATH. Open a new login shell or terminal to use the `Linkz` command. On macOS the installer prefers `~/bin` unless only `~/.local/bin` is already on your PATH.
-
 Only run installers from archives you trust. The macOS installer clears quarantine on the installed copy, and the Windows installer unblocks its copy. The macOS builds are not notarized.
 
-Existing settings and bookmarks stay in place. If this is your first install, set `linkz_file` in [the config file](#configuration) and rerun the installer. Then open <http://localhost:8888/>.
+The installer copies the executable, updates your shell profile or user PATH if needed, sets up [automatic startup](#start-at-login) and starts Linkz. Open a new login shell or terminal to use the `Linkz` command.
+
+#### 5. Verify the installation
+
+Open <http://localhost:8888/> on the server computer. If you set a different `port`, use that port instead. Check the version next to **Linkz** in the header.
+
+If the page doesn't load, check that `linkz_file` points to an existing file and see the [log for your platform](#start-at-login). On macOS, if the file is on Proton Drive or another online drive, check the Mac's desktop for an access prompt and click **Allow**. This prompt won't appear in an SSH session.
 
 To try Linkz without installing it, run `./Linkz` from the unpacked folder with a bookmarks file as shown above. You can also [build Linkz yourself](#building-from-source).
 
@@ -67,7 +145,7 @@ For a Homebrew installation, click **Upgrade with Homebrew** to run `brew update
 
 For a standalone installation, click **Upgrade to** followed by the version number. Linkz checks the latest stable release on GitHub, verifies the archive against GitHub’s SHA-256 digest and tests the new executable before replacing the running program. It restarts with the same arguments. Click **Reload Linkz** when the dialog confirms the new version. On macOS you may need to allow access to your online drive again.
 
-The server needs permission to write to the program folder. Windows keeps the previous executable in that folder as `.linkz-update-*.exe.previous`. You can remove it after verifying the upgrade. To update manually, download the matching archive, stop Linkz, replace the executable and restart it.
+The server needs permission to write to the program folder. Windows keeps the previous executable in that folder as `.linkz-update-*.exe.previous`. You can remove it after verifying the upgrade. For a manual update of a standalone installation made with the [GitHub installer](#install-from-github), unpack the new archive and rerun the installer. Keep your existing config and bookmark files.
 
 Remote and read-only users can check for updates and read release notes. To use the upgrade controls, open Linkz via `localhost` on the server with write access. You can also log in to the server via SSH and upgrade Linkz there.
 
@@ -143,11 +221,15 @@ The profiles only set where you start: all folders are still in the same file an
 
 ## Configuration
 
-Linkz reads `~/.config/linkz/config.toml`. If it doesn't exist, create it from the example, which explains every setting. Use `./Linkz` in place of `Linkz` if you run it directly from the unpacked folder.
+Linkz reads `~/.config/linkz/config.toml` (Windows: `%USERPROFILE%\.config\linkz\config.toml`). Run `Linkz -exampleConfig` to see every setting. For [first-time setup](#3-set-up-your-bookmarks), create a bookmark file and point `linkz_file` to it. The example leaves this setting commented out.
+
+To create a config from the example on macOS, Linux or FreeBSD, run the following in a new terminal after installation. Then uncomment and set `linkz_file`.
 
 ```bash
 mkdir -p ~/.config/linkz
-Linkz -exampleConfig > ~/.config/linkz/config.toml
+if [ ! -e ~/.config/linkz/config.toml ]; then
+  Linkz -exampleConfig > ~/.config/linkz/config.toml
+fi
 ```
 
 | Setting | Meaning |
@@ -157,7 +239,7 @@ Linkz -exampleConfig > ~/.config/linkz/config.toml
 | `poll_interval` | How often to check the file for changes (default `5s`) |
 | `favicons` | Fetches the icons of the bookmarked sites (default `true`) |
 | `port` | Port of the web server (default `8888`) |
-| `bindExtern` | Makes Linkz reachable from other computers (default `false`) |
+| `bindExtern` | Listen on all network interfaces (default `false`, localhost only) |
 | `password` | Asks for a password to read and change bookmarks (user `read`) |
 | `write_password` | Asks for a password to change bookmarks (user `write`) |
 
@@ -189,9 +271,24 @@ With up to a few thousand bookmarks, Linkz uses about 10 to 25 MiB of memory and
 
 ## Security
 
-By default, only your own computer can reach Linkz. If you turn on `bindExtern`, set a `password` too. Linkz uses plain HTTP, so anyone who can read the network traffic can see your bookmarks. Only use it in a network you trust.
+By default, Linkz listens only on localhost. Turning on **Allow access from other computers** (`bindExtern`) makes Linkz listen on all network interfaces. It does not change your router's firewall rules or set up port forwarding.
 
 To show the icon of a site next to a bookmark, the Linkz server asks that site for it when the bookmark comes into view. So those sites see a request from the computer Linkz runs on. Linkz keeps the icons in memory only, not in the bookmarks file. Set `favicons = false` to turn this off.
+
+### Mobile access over HTTPS
+
+Keep Linkz running on a computer on your network. To access it from a phone or tablet, use HTTPS even on your intranet.
+
+We recommend [Pangolin](https://pangolin.net). It offers a free plan, manages HTTPS certificates automatically and connects to your network through an outbound tunnel. Leave port 8888 closed on your router.
+
+1. In Linkz, turn on **Allow access from other computers** (`bindExtern = true`) so Pangolin can reach Linkz at its local network address.
+2. Set up a [Pangolin site connector](https://docs.pangolin.net/manage/sites/install-newt) on your network. Add Linkz as a [public HTTP/HTTPS resource](https://docs.pangolin.net/manage/resources/understanding-resources) with a local target such as `http://my-server:8888`.
+3. Require Pangolin sign-in and grant access only to the people you choose.
+4. Open the public HTTPS address in your mobile browser. Pangolin forwards requests to Linkz through the tunnel only after you sign in and Pangolin verifies your access.
+
+**Direct access on your local network** uses plain HTTP. Devices that can reach `http://my-server:8888` directly do not go through Pangolin. Set a Linkz password to control who can sign in locally, or restrict the port to the Pangolin connector using the server's firewall.
+
+For VPN-only access, add Linkz as a private resource instead and connect through the [Pangolin client](https://docs.pangolin.net/manage/clients/understanding-clients) on your phone or tablet.
 
 ## Start at login
 

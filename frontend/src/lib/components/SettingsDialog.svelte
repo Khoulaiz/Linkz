@@ -216,13 +216,29 @@
 									<Switch.HiddenInput />
 								</Switch>
 								<p class="text-xs text-surface-600-400">
-									Listens on all network interfaces instead of only this computer.
+									Turning this on allows direct HTTP access on your network. It does not open a port
+									on your router. Direct HTTP connections are unencrypted.
+								</p>
+								<p class="text-sm">
+									For mobile access, we recommend Pangolin. Turn this on if Pangolin connects to
+									Linkz over your local network. Require sign-in on the public HTTPS address. No
+									router port forwarding is needed.
+									<a
+										class="anchor"
+										href="https://github.com/Khoulaiz/Linkz#mobile-access-over-https"
+										target="_blank"
+										rel="noreferrer"
+									>
+										Set up HTTPS for mobile access
+									</a>
 								</p>
 								{#if config.bindExtern && !config.password}
 									<p class="flex gap-1.5 text-xs text-warning-700-300">
 										<Icon icon={warningIcon} class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
 										<span>
-											Without a password anyone on your network can read and change your bookmarks.
+											Anyone who can reach Linkz can read your bookmarks{config.write_password
+												? '.'
+												: ' and change them.'}
 										</span>
 									</p>
 								{/if}
