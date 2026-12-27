@@ -8,7 +8,6 @@ import (
 	iofs "io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"sync"
 
@@ -99,6 +98,10 @@ func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, err
 	if err != nil {
 		return server.SettingsView{}, err
 	}
+	view, err := s.view(data)
+	if err != nil {
+		return server.SettingsView{}, fmt.Errorf("validate updated settings: %w", err)
+	}
 	// Writing through a link would replace the link by a file.
 	target := s.path
 	if resolved, err := filepath.EvalSymlinks(s.path); err == nil {
@@ -110,7 +113,7 @@ func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, err
 	if err := replaceFile(target, data, perm); err != nil {
 		return server.SettingsView{}, fmt.Errorf("write config file: %w", err)
 	}
-	return s.view(data)
+	return view, nil
 }
 
 // view returns the SettingsView for the config file contents data.
@@ -195,10 +198,11 @@ func setConfigValues(data []byte, values map[string]any) ([]byte, error) {
 			}
 			line = string(b)
 		}
-		re := regexp.MustCompile(`^\s*` + regexp.QuoteMeta(key) + `\s*=`)
 		kept := lines[:0]
 		for _, l := range lines {
-			if !re.MatchString(l) {
+			name, _, ok := strings.Cut(l, "=")
+			name = strings.TrimSpace(name)
+			if !ok || (name != key && name != "'"+key+"'" && name != `"`+key+`"`) {
 				kept = append(kept, l)
 				continue
 			}

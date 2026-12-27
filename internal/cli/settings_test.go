@@ -30,6 +30,12 @@ func TestSetConfigValues(t *testing.T) {
 			want:   "# my config\n# linkz_file = 'example'\nlinkz_file = 'new'\nport = 9000 # mine\n",
 		},
 		{
+			name:   "replace and remove quoted keys",
+			file:   "\"poll_interval\" = '2s'\n 'favicons' = false\nport = 9000\n",
+			values: map[string]any{"poll_interval": "3s", "favicons": true},
+			want:   "poll_interval = '3s'\nport = 9000\n",
+		},
+		{
 			name:   "empty and false remove",
 			file:   "password = 'x'\nbindExtern = true\nport = 1",
 			values: map[string]any{"password": "", "bindExtern": false},
@@ -106,6 +112,22 @@ func TestSaveSettings(t *testing.T) {
 	got, err := s.Settings()
 	require.NoError(t, err)
 	assert.Equal(t, view, got, "refused settings are not written")
+}
+
+func TestSaveSettingsPreservesFileOnInvalidRewrite(t *testing.T) {
+	dir := t.TempDir()
+	_, path := newTestStore(t, dir)
+	s := &configSettings{path: filepath.Join(dir, "config.toml"), argFile: path}
+	original := []byte("password = '''\nold\n'''\n")
+	require.NoError(t, os.WriteFile(s.path, original, 0o600))
+	_, err := s.Settings()
+	require.NoError(t, err)
+
+	_, err = s.SaveSettings(server.Config{Password: "new", Favicons: true})
+	require.Error(t, err)
+	got, err := os.ReadFile(s.path)
+	require.NoError(t, err)
+	assert.Equal(t, original, got)
 }
 
 func TestSaveSettingsRefusesWrongLinkzPassword(t *testing.T) {
