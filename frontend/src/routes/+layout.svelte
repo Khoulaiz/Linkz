@@ -15,6 +15,7 @@
 	import AppearanceControls from '#lib/components/AppearanceControls.svelte';
 	import BookmarkletDialog from '#lib/components/BookmarkletDialog.svelte';
 	import SettingsDialog from '#lib/components/SettingsDialog.svelte';
+	import UpdateDialog from '#lib/components/UpdateDialog.svelte';
 	import SortToggle from '#lib/components/SortToggle.svelte';
 	import FolderDrawer from '#lib/components/FolderDrawer.svelte';
 	import type { LayoutProps } from './$types';
@@ -23,6 +24,7 @@
 
 	// Pages are prerendered as empty shells; data and controls need the browser.
 	let mounted = $state(false);
+	let updatesOpen = $state(false);
 	onMount(() => {
 		mounted = true;
 		loadOnce();
@@ -78,7 +80,13 @@
 					<!-- On a phone, the version goes below the title: no room next to it. -->
 					<span class="flex max-md:flex-col md:items-center md:gap-2">
 						<h1 class="h4 max-md:leading-tight">Linkz</h1>
-						{#if linkzData.version}
+						{#if linkzData.access?.installation}
+							<UpdateDialog
+								version={linkzData.access.version}
+								installation={linkzData.access.installation}
+								bind:open={updatesOpen}
+							/>
+						{:else if linkzData.version}
 							<!-- Without the commit, which the tooltip shows. -->
 							<span
 								class="text-xs text-surface-600-400 max-md:leading-none"
@@ -126,7 +134,12 @@
 	<main class="flex-1 bg-black/5 px-4 py-6 dark:bg-black/25 {folders.length ? 'max-md:ps-10' : ''}">
 		{#if linkzData.upgradeRequired}
 			<div class="mb-4 card preset-tonal-warning p-4" role="alert">
-				This bookmark file is read-only. Please upgrade Linkz on this computer to make changes.
+				This bookmark file is read-only. Please upgrade the Linkz server to make changes.
+				{#if linkzData.access?.installation}
+					<button class="btn preset-tonal btn-sm" onclick={() => (updatesOpen = true)}>
+						How to upgrade
+					</button>
+				{/if}
 			</div>
 		{/if}
 		{#if linkzData.error}

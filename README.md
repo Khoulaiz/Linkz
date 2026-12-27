@@ -25,7 +25,7 @@ Linkz keeps them in a single file that belongs to you. Every computer runs its o
 brew install --cask khoulaiz/tap/linkz
 ```
 
-Update it with `brew upgrade linkz`. `brew info --cask linkz` shows how to [start Linkz at login](#start-at-login).
+Update it with `brew upgrade --cask linkz`. `brew info --cask linkz` shows how to [start Linkz at login](#start-at-login).
 
 Try it with the example bookmarks file:
 
@@ -43,6 +43,12 @@ Download the archive for your system from the [releases page](https://github.com
 The macOS builds are not notarized by Apple. If macOS blocks the program, you can allow it in System Settings under Privacy & Security. Homebrew does this for you.
 
 Then start Linkz from the unpacked folder, as above, with `./Linkz` instead of `Linkz`.
+
+### Check for updates
+
+Open Linkz on the computer running the server and click the version beside **Linkz**. You need write access. Choose **Check for updates** to check GitHub for the latest stable release. You can also enable daily checks in this browser. They are off by default, share the last check across tabs, and run only while Linkz is open. Checks send no bookmark data to GitHub.
+
+When an update is available, the version shows **Update**. For Homebrew, copy the command and run it in Terminal. For a standalone installation, download the matching archive, stop Linkz, replace the executable and restart it. Reload the page after upgrading. Linkz never installs updates itself.
 
 ### Bring your bookmarks
 

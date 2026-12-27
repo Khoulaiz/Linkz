@@ -205,6 +205,10 @@ export async function loadLinkz(fetchFn: typeof fetch = fetch): Promise<LinkzFil
 
 /** Access is what the server answers to GET /access. */
 export interface Access {
+	installation?: {
+		kind: 'homebrew' | 'standalone' | 'development' | 'unknown';
+		archive?: string;
+	};
 	writerVersion: number;
 	/** write tells whether the user may change bookmarks. */
 	write: boolean;

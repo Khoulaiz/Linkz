@@ -154,14 +154,22 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, logger *slog.Logg
 		}
 	})
 
-	// GET /access responds with what the user may do and the version of
-	// Linkz, including the file format its writer supports.
+	install, err := detectInstallation(version)
+	if err != nil {
+		logger.Warn("cannot identify Linkz installation", "err", err)
+	}
+	// GET /access includes installation instructions only for local writers.
 	mux.HandleFunc("GET /access", func(w http.ResponseWriter, r *http.Request) {
-		writeJSON(w, http.StatusOK, struct {
-			Write         bool   `json:"write"`
-			Version       string `json:"version"`
-			WriterVersion int    `json:"writerVersion"`
-		}{CanWrite(r.Context()), version, linkz.WriterVersion}, logger)
+		access := struct {
+			Write         bool          `json:"write"`
+			Version       string        `json:"version"`
+			WriterVersion int           `json:"writerVersion"`
+			Installation  *installation `json:"installation,omitempty"`
+		}{Write: CanWrite(r.Context()), Version: version, WriterVersion: linkz.WriterVersion}
+		if access.Write && isLocalHost(r.Host) && isLocalHost(r.RemoteAddr) {
+			access.Installation = &install
+		}
+		writeJSON(w, http.StatusOK, access, logger)
 	})
 
 	// GET /login redirects to the UI page in the query parameter next, or to
