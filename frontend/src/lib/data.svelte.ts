@@ -118,22 +118,14 @@ class Sorting {
 	mode = $state<SortMode>(Sorting.stored());
 
 	private static stored(): SortMode {
-		try {
-			const m = localStorage.getItem(sortKey);
-			return sortModes.includes(m as SortMode) ? (m as SortMode) : sortModes[0];
-		} catch {
-			return sortModes[0]; // No storage: prerendering, or blocked (private mode).
-		}
+		const saved = load(sortKey);
+		return sortModes.find((mode) => mode === saved) ?? sortModes[0];
 	}
 
 	/** next switches to the following sort mode. */
 	next(): void {
 		this.mode = sortModes[(sortModes.indexOf(this.mode) + 1) % sortModes.length];
-		try {
-			localStorage.setItem(sortKey, this.mode);
-		} catch {
-			// Blocked storage: the mode then lasts for this page only.
-		}
+		store(sortKey, this.mode);
 	}
 }
 
