@@ -2,7 +2,14 @@
 	import { Dialog, Portal } from '@skeletonlabs/skeleton-svelte';
 	import { onMount, untrack } from 'svelte';
 	import { load, store } from '#lib/appearance.ts';
-	import { isNewer, latestRelease, releases, stableTag, type Release } from '#lib/updates.ts';
+	import {
+		isNewer,
+		latestRelease,
+		releases,
+		stableTag,
+		upgradeHomebrew,
+		type Release
+	} from '#lib/updates.ts';
 	import type { Access } from '#lib/linkz.ts';
 
 	let {
@@ -24,18 +31,22 @@
 	let latest = $state<Release>();
 	let busy = $state(false);
 	let error = $state('');
+	let upgrading = $state(false);
+	let upgraded = $state('');
+	let upgradeError = $state('');
 	let copyStatus = $state('');
 	let checkedAt = 0;
-	const available = $derived(latest && !development && isNewer(latest.tag, version));
+	const available = $derived(!upgraded && latest && !development && isNewer(latest.tag, version));
 
 	$effect(() => {
 		if (open) void untrack(check);
 	});
 
 	async function check() {
-		if (busy) return;
+		if (busy || upgrading || upgraded) return;
 		busy = true;
 		error = '';
+		upgradeError = '';
 		checkedAt = Date.now();
 		if (automatic) store(lastKey, JSON.stringify({ time: checkedAt, ...latest }));
 		try {
@@ -54,7 +65,7 @@
 	function schedule() {
 		clearTimeout(timer);
 		automatic = load(autoKey) === 'true';
-		if (!automatic || development) return;
+		if (!automatic || development || upgraded) return;
 		try {
 			const cached = JSON.parse(load(lastKey) ?? 'null');
 			if (
@@ -74,12 +85,25 @@
 			// Ignore damaged browser storage.
 		}
 		if (Date.now() - checkedAt >= day) void check();
-		timer = setTimeout(schedule, checkedAt + day - Date.now());
+		timer = setTimeout(schedule, Math.max(60_000, checkedAt + day - Date.now()));
 	}
 	onMount(() => {
 		schedule();
 		return () => clearTimeout(timer);
 	});
+
+	async function upgrade() {
+		if (busy || upgrading || upgraded || !available) return;
+		upgrading = true;
+		upgradeError = '';
+		try {
+			upgraded = await upgradeHomebrew(version);
+		} catch (e) {
+			upgradeError = e instanceof Error ? e.message : 'Upgrade failed.';
+		} finally {
+			upgrading = false;
+		}
+	}
 
 	async function copy() {
 		try {
@@ -113,7 +137,7 @@
 			? `Linkz ${latest?.tag} available. View update`
 			: `Linkz ${version}. Check for updates`}
 	>
-		{version.split(' ')[0]}
+		{upgraded || version.split(' ')[0]}
 		{#if available}<span class="badge preset-filled-primary-500">Update</span>{/if}
 	</Dialog.Trigger>
 	<Portal>
@@ -123,9 +147,18 @@
 				class="max-h-[90dvh] w-full max-w-md space-y-4 overflow-y-auto card bg-surface-100-900 p-6 shadow-xl"
 			>
 				<Dialog.Title class="h4">Linkz updates</Dialog.Title>
-				<Dialog.Description class="text-sm">Server version {version}</Dialog.Description>
+				<Dialog.Description class="text-sm">
+					Server version {upgraded || version}
+				</Dialog.Description>
 				<div class="space-y-2 text-sm" role="status">
-					{#if latest}
+					{#if upgraded}
+						<p>Linkz {upgraded} is running.</p>
+						<button class="btn preset-filled-primary-500" onclick={() => location.reload()}>
+							Reload Linkz
+						</button>
+					{:else if upgrading}
+						<p>Updating Homebrew and upgrading Linkz. The server may restart.</p>
+					{:else if latest}
 						<p class="font-semibold">
 							{available
 								? `Linkz ${latest.tag} is available`
@@ -141,11 +174,22 @@
 							Could not check for updates. {error}
 						</p>{/if}
 				</div>
-				{#if available}
+				{#if upgradeError}<p class="text-error-700-300" role="alert">{upgradeError}</p>{/if}
+				{#if available && !upgrading}
 					<div class="space-y-2 rounded-container bg-surface-200-800 p-4 text-sm">
-						<p>Log in to the server running Linkz to upgrade it.</p>
 						{#if installation.kind === 'homebrew'}
-							<p>In a terminal on that server, update Homebrew first, then upgrade Linkz.</p>
+							<p>
+								This updates Homebrew on the server, then upgrades Linkz. The server may restart.
+							</p>
+							<button
+								type="button"
+								class="btn preset-filled-primary-500"
+								disabled={busy || !!error || window.top !== window.self}
+								onclick={upgrade}
+							>
+								Upgrade with Homebrew
+							</button>
+							<p>Or run this command in a terminal on the server.</p>
 							<div class="flex flex-wrap items-center justify-between gap-2">
 								<code class="select-all">{brew}</code>
 								<button type="button" class="btn preset-tonal btn-sm" onclick={copy}>
@@ -155,8 +199,8 @@
 							{#if copyStatus}<p role="status">{copyStatus}</p>{/if}
 						{:else if installation.kind === 'standalone'}
 							<p>
-								For a standalone installation, unpack the archive, stop Linkz, replace the
-								executable and restart it.
+								On the server, unpack the archive, stop Linkz, replace the executable and restart
+								it.
 							</p>
 							{#if latest?.archive}
 								<a
@@ -168,7 +212,7 @@
 								</a>
 							{/if}
 						{:else}
-							<p>Use the same method you used to install Linkz.</p>
+							<p>On the server, use the same method you used to install Linkz.</p>
 						{/if}
 					</div>
 				{/if}
@@ -202,7 +246,7 @@
 					<button
 						type="button"
 						class="btn preset-filled-primary-500"
-						disabled={busy}
+						disabled={busy || upgrading || !!upgraded}
 						onclick={check}
 					>
 						{busy ? 'Checking…' : 'Check again'}

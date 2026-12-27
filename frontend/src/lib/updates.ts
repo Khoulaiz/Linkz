@@ -1,3 +1,5 @@
+import { loadAccess } from './linkz.ts';
+
 export const releases = 'https://github.com/Khoulaiz/Linkz/releases';
 export const stableTag = /^v\d+\.\d+\.\d+$/;
 
@@ -41,4 +43,38 @@ export async function latestRelease(
 		Array.isArray(release.assets) &&
 		release.assets.some((asset: { name: string }) => asset?.name === archive);
 	return { tag: release.tag_name, archive: found ? archive : undefined };
+}
+
+/** A cask restart can disconnect the POST. Never replay it, only check the running server. */
+export async function upgradeHomebrew(
+	version: string,
+	fetchFn: typeof fetch = fetch
+): Promise<string> {
+	const response = await fetchFn('/upgrade', {
+		method: 'POST',
+		headers: { 'X-Linkz-Upgrade': '1' },
+		signal: AbortSignal.timeout(16 * 60_000)
+	}).catch(() => undefined);
+	if (response && !response.ok) {
+		const body = await response.json().catch(() => null);
+		throw new Error(body?.error || `Upgrade failed (HTTP ${response.status}).`);
+	}
+
+	const deadline = Date.now() + 90_000;
+	do {
+		try {
+			const access = await loadAccess((url) =>
+				fetchFn(url, { cache: 'no-store', signal: AbortSignal.timeout(3000) })
+			);
+			const tag = 'v' + access.version.split(' ')[0].replace(/^v/, '');
+			if (isNewer(tag, version)) return tag;
+			if (response?.status === 200) break;
+		} catch {
+			// Linkz may still be restarting.
+		}
+		await new Promise((resolve) => setTimeout(resolve, 2000));
+	} while (Date.now() < deadline);
+	throw new Error(
+		'Could not confirm a newer version. Check Homebrew on the server and restart Linkz if needed.'
+	);
 }

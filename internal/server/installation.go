@@ -10,6 +10,7 @@ import (
 
 // installation describes the running server without exposing its filesystem path.
 type installation struct {
+	brew    string // Absolute path from the running cask, never supplied by the browser.
 	Kind    string `json:"kind"`
 	Archive string `json:"archive,omitempty"`
 }
@@ -33,8 +34,10 @@ func installationFor(exe, version, platform, arch string) installation {
 	}
 	// The cask links bin/Linkz to Caskroom/linkz/<version>/Linkz.
 	parent := filepath.Dir(filepath.Dir(exe))
-	if filepath.Base(parent) == "linkz" && filepath.Base(filepath.Dir(parent)) == "Caskroom" {
-		return installation{Kind: "homebrew"}
+	room := filepath.Dir(parent)
+	if (platform == "darwin" || platform == "linux") && filepath.Base(exe) == "Linkz" &&
+		filepath.Base(parent) == "linkz" && filepath.Base(room) == "Caskroom" {
+		return installation{Kind: "homebrew", brew: filepath.Join(filepath.Dir(room), "bin", "brew")}
 	}
 	// Archive names follow .goreleaser.yaml.
 	name := map[string]string{"darwin": "Darwin", "linux": "Linux", "freebsd": "Freebsd", "windows": "Windows"}[platform]

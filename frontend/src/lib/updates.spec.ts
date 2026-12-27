@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { isNewer, latestRelease } from './updates.ts';
+import { isNewer, latestRelease, upgradeHomebrew } from './updates.ts';
 
 describe('release checks', () => {
 	it.each([
@@ -42,5 +42,35 @@ describe('release checks', () => {
 		await expect(
 			latestRelease(undefined, async () => new Response(null, { status: 403 }))
 		).rejects.toThrow('403');
+	});
+});
+
+describe('Homebrew upgrades', () => {
+	it('checks the restarted server without repeating a disconnected POST', async () => {
+		const requests: string[] = [];
+		const result = await upgradeHomebrew('0.7.0 (abc)', async (url, options) => {
+			requests.push(String(url));
+			if (url === '/upgrade') {
+				expect(options).toMatchObject({ method: 'POST', headers: { 'X-Linkz-Upgrade': '1' } });
+				throw new TypeError('Connection closed');
+			}
+			return Response.json({ version: '0.7.1 (def)' });
+		});
+		expect(requests).toEqual(['/upgrade', '/access']);
+		expect(result).toBe('v0.7.1');
+	});
+
+	it('does not claim success if the running version is unchanged', async () => {
+		await expect(
+			upgradeHomebrew('0.7.1', async () => Response.json({ version: '0.7.1' }))
+		).rejects.toThrow('restart Linkz');
+	});
+
+	it('reports conflicts from another tab', async () => {
+		await expect(
+			upgradeHomebrew('0.7.0', async () =>
+				Response.json({ error: 'Already running' }, { status: 409 })
+			)
+		).rejects.toThrow('Already running');
 	});
 });

@@ -158,6 +158,7 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, logger *slog.Logg
 	if err != nil {
 		logger.Warn("cannot identify Linkz installation", "err", err)
 	}
+	mux.HandleFunc("POST /upgrade", upgradeHandler(install, logger))
 	// GET /access includes installation instructions only for local writers.
 	mux.HandleFunc("GET /access", func(w http.ResponseWriter, r *http.Request) {
 		access := struct {
@@ -166,7 +167,7 @@ func NewHandler(bookmarks Bookmarks, ui fs.FS, version string, logger *slog.Logg
 			WriterVersion int           `json:"writerVersion"`
 			Installation  *installation `json:"installation,omitempty"`
 		}{Write: CanWrite(r.Context()), Version: version, WriterVersion: linkz.WriterVersion}
-		if access.Write && isLocalHost(r.Host) && isLocalHost(r.RemoteAddr) {
+		if localWriter(r) {
 			access.Installation = &install
 		}
 		writeJSON(w, http.StatusOK, access, logger)

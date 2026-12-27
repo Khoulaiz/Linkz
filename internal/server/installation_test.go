@@ -14,8 +14,8 @@ func TestInstallationFor(t *testing.T) {
 		path, version, platform, arch string
 		want                          installation
 	}{
-		{"/opt/homebrew/Caskroom/linkz/0.4.2/Linkz", "0.4.2 (abcd)", "darwin", "arm64", installation{Kind: "homebrew"}},
-		{"/custom/Caskroom/linkz/1.0.0/Linkz", "1.0.0", "linux", "amd64", installation{Kind: "homebrew"}},
+		{"/opt/homebrew/Caskroom/linkz/0.4.2/Linkz", "0.4.2 (abcd)", "darwin", "arm64", installation{Kind: "homebrew", brew: "/opt/homebrew/bin/brew"}},
+		{"/custom/Caskroom/linkz/1.0.0/Linkz", "1.0.0", "linux", "amd64", installation{Kind: "homebrew", brew: "/custom/bin/brew"}},
 		{"/bin/Linkz", "dev (abc)", "linux", "amd64", installation{Kind: "development"}},
 		{"/bin/Linkz", "0.5.0-SNAPSHOT-abc", "darwin", "arm64", installation{Kind: "development"}},
 		{"/bin/Linkz", "1.0.0", "linux", "amd64", installation{Kind: "standalone", Archive: "Linkz_Linux_x86_64.tar.gz"}},
