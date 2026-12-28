@@ -103,6 +103,42 @@ describe('readNewBookmark', () => {
 		expect(read('folder=job').folder).toBe('job');
 	});
 
+	it.each([' - ', ' – ', ' — ', ' | ', ': '])(
+		'moves a long subtitle after "%s" to notes',
+		(separator) => {
+			const notes = 'A practical guide to growing herbs on a balcony';
+			const title = encodeURIComponent(`Garden${separator}${notes}`);
+			expect(read(`url=https://a.example&title=${title}&folder=job`)).toEqual({
+				draft: { url: 'https://a.example', title: 'Garden', notes },
+				folder: 'job'
+			});
+		}
+	);
+
+	it('keeps the title up to the last separator followed by a long subtitle', () => {
+		const notes = 'A practical guide to growing herbs on a balcony | Blog';
+		expect(read(`url=https://a.example&title=Garden - Herbs: ${notes}`).draft).toMatchObject({
+			title: 'Garden - Herbs',
+			notes
+		});
+	});
+
+	it('preserves short suffixes, unsplit titles and explicitly supplied notes', () => {
+		const url = 'https://a.example';
+		for (const title of [
+			'A long article about growing herbs - Blog',
+			'A practical guide to growing herbs on a balcony'
+		]) {
+			expect(read(`url=${url}&title=${title}`).draft).toEqual({ url, title });
+		}
+		const title = 'Garden: A practical guide to growing herbs on a balcony';
+		expect(read(`url=${url}&title=${title}&notes=Mine`).draft).toEqual({
+			url,
+			title,
+			notes: 'Mine'
+		});
+	});
+
 	it('leaves out what is missing', () => {
 		expect(read('')).toEqual({ draft: {}, folder: '' });
 		expect(read('title=&tags=,&folder=nowhere')).toEqual({ draft: {}, folder: '' });

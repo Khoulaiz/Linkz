@@ -441,11 +441,22 @@ export function readNewBookmark(
 	const folder = want
 		? folderPaths(bookmarks).find((f) => f.guid === want || f.path.toLowerCase() === want)
 		: undefined;
+	const url = text('url');
+	let title = text('title');
+	let notes = text('notes');
+	// Bookmarklets send document.title as one string. Keep short site names in the title.
+	if (url && title && !notes) {
+		const parts = title.match(/^(.+)(?: [-–—|] |: )(.{30,})$/u);
+		if (parts) {
+			title = parts[1].trim();
+			notes = parts[2].trim();
+		}
+	}
 	return {
 		draft: {
-			url: text('url'),
-			title: text('title'),
-			notes: text('notes'),
+			url,
+			title,
+			notes,
 			tags: tags.length ? tags : undefined
 		},
 		folder: folder?.guid ?? ''
