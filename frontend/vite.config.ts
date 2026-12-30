@@ -1,7 +1,6 @@
 import { svelteDevtools } from '@sveltejs/vite-devtools-svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { defineConfig } from 'vitest/config';
-import { playwright } from '@vitest/browser-playwright';
 import adapter from '@sveltejs/adapter-static';
 import { sveltekit } from '@sveltejs/kit/vite';
 
@@ -32,36 +31,16 @@ export default defineConfig({
 			'/login': 'http://localhost:8888',
 			'/folders': 'http://localhost:8888',
 			'/events': 'http://localhost:8888',
-			'/favicon': 'http://localhost:8888'
+			'/favicon': 'http://localhost:8888',
+			'/settings': 'http://localhost:8888',
+			// The server compares Origin and Host, so keep the Host header.
+			'/upgrade': { target: 'http://localhost:8888', changeOrigin: false }
 		}
 	},
 	test: {
 		expect: { requireAssertions: true },
-		projects: [
-			{
-				extends: './vite.config.ts',
-				test: {
-					name: 'client',
-					browser: {
-						enabled: true,
-						provider: playwright(),
-						instances: [{ browser: 'chromium', headless: true }]
-					},
-					include: ['src/**/*.svelte.{test,spec}.{js,ts}'],
-					exclude: ['src/lib/server/**']
-				}
-			},
-
-			{
-				extends: './vite.config.ts',
-				test: {
-					name: 'server',
-					environment: 'node',
-					include: ['src/**/*.{test,spec}.{js,ts}'],
-					exclude: ['src/**/*.svelte.{test,spec}.{js,ts}']
-				}
-			}
-		]
+		environment: 'node',
+		include: ['src/**/*.{test,spec}.{js,ts}']
 	},
 	devtools: { apply: 'serve', clientAuth: true }
 });

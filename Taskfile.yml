@@ -30,11 +30,6 @@ tasks:
       - rm -f bin/Linkz
       - go build -o bin/Linkz ./cmd/linkz
 
-  mocks:
-    desc: 'Generate Backend Mocks (mockery installation needed)'
-    cmds:
-      - mockery
-
   test:
     desc: Run Go tests with the race detector
     cmds:
