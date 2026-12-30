@@ -207,6 +207,7 @@ func TestEdit(t *testing.T) {
 		{name: "tags removed", title: "Old", notes: "old notes", tags: []string{}, wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantTags: []string{}, wantUpdated: true},
 		{name: "url changed", title: "Old", notes: "old notes", link: ptr("https://new.example/a?b=c"), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://new.example/a?b=c", wantUpdated: true},
 		{name: "url not absolute", title: "New", link: ptr("new.example"), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantErr: ErrInvalidURL},
+		{name: "script", title: "New", link: ptr(" JavaScript:alert(1)"), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantErr: ErrInvalidURL},
 		{name: "url removed from link", title: "New", link: ptr(" "), wantTitle: "Old", wantNotes: "old notes", wantURL: "https://old.example", wantErr: ErrInvalidURL},
 		{name: "url removed from folder", folder: true, title: "Old", notes: "old notes", link: ptr(""), wantTitle: "Old", wantNotes: "old notes", wantUpdated: true},
 	}
@@ -231,6 +232,15 @@ func TestEdit(t *testing.T) {
 			assert.Equal(t, tc.wantUpdated, b.UpdatedAt.Equal(now))
 		})
 	}
+}
+
+func TestEditKeepsScriptFromFile(t *testing.T) {
+	link := "javascript:void 0"
+	b := Bookmark{URL: link}
+
+	require.NoError(t, b.Edit("New", "", &link, nil, nil, nil, time.Now()))
+
+	assert.Equal(t, "New", b.Title)
 }
 
 func TestEditExpireDate(t *testing.T) {

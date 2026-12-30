@@ -85,7 +85,7 @@ func Encode(f *File) ([]byte, error) {
 	}
 	out := *f
 	out.MinWriterVersion = WriterVersion
-	data, err := jsonv2.Marshal(&out, jsontext.WithIndent("  "))
+	data, err := jsonv2.Marshal(&out, lenient, jsontext.WithIndent("  "))
 	if err != nil {
 		return nil, fmt.Errorf("encode linkz file: %w", err)
 	}
@@ -171,8 +171,8 @@ func (b *Bookmark) SetPinned(pinned bool, now time.Time) {
 // Repair does and without empty ones, and unless expireDate is nil, its
 // ExpireDate, which "" clears, and unless defaultExpireDays is nil, its
 // DefaultExpireDays, which 0 clears. It sets UpdatedAt to now if that changes
-// b. A URL must be absolute, like "https://example.com"; only a folder may
-// have none. Edit returns ErrInvalidURL, ErrInvalidDate or ErrInvalidDays and
+// b. A URL must be absolute, like "https://example.com", and no script
+// (javascript:); only a folder may have none. Edit returns ErrInvalidURL, ErrInvalidDate or ErrInvalidDays and
 // leaves b alone otherwise.
 func (b *Bookmark) Edit(title, notes string, link *string, tags []string, expireDate *string, defaultExpireDays *int, now time.Time) error {
 	title, notes = strings.TrimSpace(title), strings.TrimSpace(notes)
@@ -184,6 +184,10 @@ func (b *Bookmark) Edit(title, notes string, link *string, tags []string, expire
 		}
 		if parsed, err := url.Parse(u); u != "" && (err != nil || !parsed.IsAbs()) {
 			return fmt.Errorf("%w: %q is not an absolute URL", ErrInvalidURL, u)
+		} else if u != b.URL && parsed.Scheme == "javascript" {
+			// It would run as part of Linkz. One already in the file does not
+			// block other edits; the UI never opens it.
+			return fmt.Errorf("%w: a bookmark cannot run a script", ErrInvalidURL)
 		}
 	}
 	t := b.Tags

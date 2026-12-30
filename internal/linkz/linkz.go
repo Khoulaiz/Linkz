@@ -156,12 +156,25 @@ func Parse(name string, data []byte) (*File, error) {
 	// above still uses: repeated names (the last wins), names in any case and
 	// invalid UTF-8 are accepted.
 	var f File
-	err = jsonv2.Unmarshal(data, &f,
-		jsontext.AllowDuplicateNames(true),
-		jsonv2.MatchCaseInsensitiveNames(true),
-		jsontext.AllowInvalidUTF8(true))
+	err = jsonv2.Unmarshal(data, &f, lenient, jsonv2.MatchCaseInsensitiveNames(true))
 	if err != nil {
 		return nil, fmt.Errorf("decode %s: %w", name, err)
+	}
+	return &f, nil
+}
+
+// lenient accepts what encoding/json (v1) does. Unknown members keep such data
+// as it is, so writing them needs it too.
+var lenient = jsonv2.JoinOptions(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+
+// Marshal returns f as compact JSON.
+func Marshal(f *File) ([]byte, error) { return jsonv2.Marshal(f, lenient) }
+
+// Unmarshal decodes the output of Marshal, without the checks of Parse.
+func Unmarshal(data []byte) (*File, error) {
+	var f File
+	if err := jsonv2.Unmarshal(data, &f, lenient); err != nil {
+		return nil, err
 	}
 	return &f, nil
 }

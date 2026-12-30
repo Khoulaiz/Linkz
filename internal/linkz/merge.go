@@ -113,7 +113,7 @@ func flatten(f *File) flatTree {
 			key, _ := jsonv2.Marshal(struct {
 				B      Bookmark `json:"b"`
 				Parent string   `json:"p"`
-			}{bm, parent})
+			}{bm, parent}, lenient)
 			t.nodes[bm.GUID] = node{b: bm, parent: parent, key: key}
 			t.order = append(t.order, bm.GUID)
 			walk(children, bm.GUID)
