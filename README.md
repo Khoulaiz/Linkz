@@ -337,7 +337,7 @@ For VPN-only access, add Linkz as a private resource instead and connect through
 
 ## Start at login
 
-The [GitHub installers](#install-from-github) set up automatic startup. To register an existing executable without copying it or changing your PATH, pass its path to the installer. Running it again replaces the earlier startup configuration. Linkz needs `linkz_file` in the [config file](#configuration) to start.
+The [GitHub installers](#install-from-github) set up automatic startup. To register an existing executable without copying it or changing your PATH, pass its path to the installer. Running it again replaces the earlier startup configuration. Linkz needs `linkz_file` in the [config file](#configuration) to start. If that file is not there yet, for example because a network drive is still connecting, Linkz waits for it.
 
 ### macOS
 

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -447,11 +448,6 @@ func TestRunRejectsBadLinkzFile(t *testing.T) {
 			name:       "missing file",
 			args:       []string{"~/missing.json"},
 			wantStderr: []string{"linkz file does not exist: {home}/missing.json"},
-		},
-		{
-			name:       "missing file from config",
-			files:      map[string]string{defaultConfigFile: "linkz_file = \"~/nope.json\"\n"},
-			wantStderr: []string{"linkz file does not exist: {home}/nope.json"},
 		},
 		{
 			name:       "directory",
@@ -1556,6 +1552,119 @@ func TestRunRefusesWrongLinkzPassword(t *testing.T) {
 	assert.Empty(t, got.stdout)
 }
 
+func TestRunWaitsForLinkzFileFromConfig(t *testing.T) {
+	port := freePort(t)
+	args := setupHome(t, map[string]string{
+		defaultConfigFile: fmt.Sprintf("port = %d\npoll_interval = \"20ms\"\nlinkz_file = \"~/late.json\"\n", port),
+	}, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var stderr syncBuffer
+	done := make(chan int, 1)
+	go func() { done <- Run(ctx, testVersion, args, io.Discard, &stderr) }()
+	require.Eventually(t, func() bool { return strings.Contains(stderr.String(), "waiting for the linkz file") }, 5*time.Second, 10*time.Millisecond)
+
+	require.NoError(t, os.WriteFile(filepath.Join(os.Getenv("HOME"), "late.json"), []byte(linkzJSON("late")), 0o600))
+	_, body := httpGet(t, fmt.Sprintf("http://localhost:%d/data", port))
+	assert.JSONEq(t, wantData("late"), body)
+
+	cancel()
+	assert.Equal(t, 0, <-done, "stderr: %s", stderr.String())
+}
+
+func TestRunStopsWhileWaitingForLinkzFile(t *testing.T) {
+	args := setupHome(t, map[string]string{defaultConfigFile: "linkz_file = \"~/never.json\"\n"}, nil)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	var stderr syncBuffer
+	done := make(chan int, 1)
+	go func() { done <- Run(ctx, testVersion, args, io.Discard, &stderr) }()
+	require.Eventually(t, func() bool { return strings.Contains(stderr.String(), "waiting for the linkz file") }, 5*time.Second, 10*time.Millisecond)
+
+	cancel()
+
+	assert.Equal(t, 0, <-done, "stderr: %s", stderr.String())
+}
+
+func TestStoreServesWhileFileIsLocked(t *testing.T) {
+	s, path := newTestStore(t, t.TempDir())
+	lock := lockLinkzFile(path) // as another computer would
+	require.NoError(t, lock.err)
+	require.NoError(t, os.WriteFile(path, []byte(linkzJSON("changed elsewhere")), 0o600))
+	polled := make(chan struct{})
+	go func() {
+		defer close(polled)
+		s.Poll(slog.New(slog.DiscardHandler))
+	}()
+	// Poll holds mu while it waits for the lock.
+	require.Eventually(t, func() bool {
+		if s.mu.TryLock() {
+			s.mu.Unlock()
+			return false
+		}
+		return true
+	}, 5*time.Second, time.Millisecond)
+
+	read := make(chan bool, 1)
+	go func() { read <- len(s.JSON()) > 0 && s.HasURL("https://a.example") }()
+	select {
+	case ok := <-read:
+		assert.True(t, ok)
+	case <-time.After(5 * time.Second):
+		t.Error("reading waits for the file lock")
+	}
+
+	var err error
+	lock.release(&err)
+	require.NoError(t, err)
+	<-polled
+	assert.Contains(t, string(s.JSON()), "changed elsewhere")
+}
+
+func TestStorePollRetriesUnreadableFile(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs file permissions that apply")
+	}
+	s, path := newTestStore(t, t.TempDir())
+	events, cancel := s.Subscribe()
+	defer cancel()
+	logger := slog.New(slog.DiscardHandler)
+	require.NoError(t, os.WriteFile(path, []byte(linkzJSON("changed elsewhere")), 0o600))
+	require.NoError(t, os.Chmod(path, 0))
+
+	s.Poll(logger)
+	s.Poll(logger)
+
+	require.Len(t, events, 1, "reported once")
+	warning := <-events
+	assert.Equal(t, server.EventWarning, warning.Type)
+	late, cancelLate := s.Subscribe()
+	defer cancelLate()
+	require.Len(t, late, 1, "a page opened later is told too")
+	assert.Equal(t, warning, <-late)
+
+	require.NoError(t, os.Chmod(path, 0o600)) // changes neither size nor time
+	s.Poll(logger)
+	assert.Contains(t, string(s.JSON()), "changed elsewhere")
+	after, cancelAfter := s.Subscribe()
+	defer cancelAfter()
+	assert.Empty(t, after, "the warning is over")
+}
+
+func TestStoreKeepsRepeatedUnknownNames(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "linkz.json")
+	require.NoError(t, os.WriteFile(path, []byte(`{"bookmarks":[{"guid":"`+testGUID+`","url":"https://a.example","x":{"k":1,"k":2}}]}`), 0o600))
+	loaded, err := loadLinkzFile(path, "")
+	require.NoError(t, err)
+	s, err := newStore(loaded, "")
+	require.NoError(t, err)
+
+	_, err = s.AddTag(testGUID, "new")
+
+	require.NoError(t, err)
+	assert.Equal(t, 2, bytes.Count(mustReadFile(t, path), []byte(`"k"`)))
+}
+
 func TestStorePoll(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "linkz.json")
 	require.NoError(t, os.WriteFile(path, []byte(linkzJSON("one")), 0o600))
@@ -1753,7 +1862,8 @@ func TestRunRestartsOnConfigChange(t *testing.T) {
 	_, body = httpGet(t, urlB)
 	assert.JSONEq(t, wantData("two"), body, "restarted with the new port and file")
 
-	write(config(portA, "~/missing.json"))
+	require.NoError(t, os.WriteFile(filepath.Join(os.Getenv("HOME"), "broken.json"), []byte("{"), 0o600))
+	write(config(portA, "~/broken.json"))
 	waitFor("a config that cannot start is reported", func() bool { return strings.Contains(stderr.String(), "cannot start") })
 	select {
 	case code := <-done:

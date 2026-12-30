@@ -2,6 +2,7 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"flag"
@@ -332,9 +333,19 @@ func newCommand(opts *options, version string, stdout, stderr io.Writer, logger 
 				return nil
 			}
 
-			hint := hintIfSlow(target, logger)
-			loaded, err := loadLinkzFile(target, opts.linkzPassword)
-			hint.Stop()
+			var loaded *loadedFile
+			var err error
+			if len(posArgs) == 1 {
+				// Typed by the user, who should see at once that it is wrong.
+				hint := hintIfSlow(target, logger)
+				loaded, err = loadLinkzFile(target, opts.linkzPassword)
+				hint.Stop()
+			} else {
+				loaded, err = waitForLinkzFile(ctx, target, opts.linkzPassword, cmp.Or(opts.pollInterval, DefaultPollInterval), logger)
+			}
+			if ctx.Err() != nil {
+				return nil // stopped while waiting
+			}
 			if err != nil {
 				return err
 			}
