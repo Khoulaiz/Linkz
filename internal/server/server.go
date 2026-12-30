@@ -53,7 +53,8 @@ type Event struct {
 }
 
 const (
-	// EventReload asks the frontend to load /data again.
+	// EventReload asks the frontend to load /data again. It ends an earlier
+	// EventWarning.
 	EventReload = "reload"
 	// EventWarning carries a message the frontend shows as a warning.
 	EventWarning = "warning"

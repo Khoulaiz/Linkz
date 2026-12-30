@@ -1682,6 +1682,27 @@ func TestStorePollRetriesUnreadableFile(t *testing.T) {
 	assert.Empty(t, after, "the warning is over")
 }
 
+func TestStorePollWarnsAfterReload(t *testing.T) {
+	if runtime.GOOS == "windows" || os.Geteuid() == 0 {
+		t.Skip("needs file permissions that apply")
+	}
+	dir := t.TempDir()
+	s, path := newTestStore(t, dir)
+	_, err := s.AddLink("", "", "https://mine.example", "", nil, "")
+	require.NoError(t, err)
+	events, cancel := s.Subscribe()
+	defer cancel()
+	require.NoError(t, os.WriteFile(path, []byte(linkzJSON("changed elsewhere")), 0o600))
+	require.NoError(t, os.Chmod(dir, 0o500)) // the merged file cannot be written
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+	s.Poll(slog.New(slog.DiscardHandler))
+
+	require.Len(t, events, 2)
+	assert.Equal(t, server.EventReload, (<-events).Type)
+	assert.Equal(t, server.EventWarning, (<-events).Type, "a reload ends earlier warnings, so this comes last")
+}
+
 func TestStoreKeepsRepeatedUnknownNames(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "linkz.json")
 	require.NoError(t, os.WriteFile(path, []byte(`{"bookmarks":[{"guid":"`+testGUID+`","url":"https://a.example","x":{"k":1,"k":2}}]}`), 0o600))

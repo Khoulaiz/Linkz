@@ -32,6 +32,9 @@ export const linkzData = new LinkzData();
 /** toaster shows messages in the corner of the page; the layout renders it. */
 export const toaster = createToaster({ placement: 'bottom-end' });
 
+/** warningId is the toast for the server's warning about the linkz file. */
+const warningId = 'linkz-file';
+
 let started = false;
 
 let reloads = 0;
@@ -52,7 +55,7 @@ function reload(): void {
 
 /**
  * listen follows the server's events on the linkz file (see GET /events):
- * "reload" loads the file again, "warning" shows a toast. The browser
+ * "reload" loads the file again and ends a warning, "warning" shows a toast. The browser
  * reconnects by itself; the file is loaded again then, as it may have
  * changed meanwhile.
  *
@@ -71,17 +74,23 @@ function listen(): void {
 		}
 		if (events) return;
 		events = new EventSource('/events');
+		// Not dismiss: while a toast fades out, a new one with its id is lost.
+		const endWarning = () => toaster.remove(warningId);
 		events.addEventListener('open', () => {
+			endWarning(); // the server repeats one that still applies
 			if (missed) reload();
 			missed = true;
 		});
-		events.addEventListener('reload', reload);
+		events.addEventListener('reload', () => {
+			endWarning();
+			reload();
+		});
 		events.addEventListener('warning', (e) => {
 			const { message } = JSON.parse((e as MessageEvent<string>).data) as { message: string };
-			// Stays until closed: the file stays broken until someone fixes it.
+			// Stays until the file is fixed, or the user closes it.
 			// The id keeps the server's repeat after a reconnect from adding another.
 			toaster.warning({
-				id: 'linkz-file',
+				id: warningId,
 				title: 'Linkz file',
 				description: message,
 				duration: Infinity

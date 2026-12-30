@@ -453,7 +453,6 @@ func (s *store) Poll(logger *slog.Logger) {
 	}
 	if writeErr != nil {
 		logger.Warn("cannot save the merged linkz file; serving it as it is on disk", "path", path, "err", writeErr)
-		s.warn(fmt.Sprintf("The linkz file was changed on disk; your changes could not be merged into it. %v", writeErr))
 	}
 	if loaded.RewriteErr != nil {
 		logger.Warn("serving reloaded bookmarks without saving the repairs", "err", loaded.RewriteErr)
@@ -465,6 +464,9 @@ func (s *store) Poll(logger *slog.Logger) {
 		logger.Info("linkz file changed on disk, reloaded", "path", path)
 	}
 	s.send(server.Event{Type: server.EventReload})
+	if writeErr != nil { // after the reload, which ends earlier warnings
+		s.warn(fmt.Sprintf("The linkz file was changed on disk; your changes could not be merged into it. %v", writeErr))
+	}
 }
 
 // JSON returns the linkz file as JSON; callers must not modify it. It never
