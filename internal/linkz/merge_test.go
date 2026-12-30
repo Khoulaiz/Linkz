@@ -68,11 +68,11 @@ func TestMerge(t *testing.T) {
 			want:   "b",
 		},
 		{
-			name:   "deleted there, but changed here, comes back",
-			base:   file(link("a", 0)),
-			ours:   file(link("a", 4)),
-			theirs: file(),
-			want:   "a",
+			name:   "deleted there after a change here stays deleted",
+			base:   file(link("a", 0), link("b", 0)),
+			ours:   file(link("a", 4), link("b", 0)),
+			theirs: file(link("b", 0)),
+			want:   "b",
 		},
 		{
 			name:   "unknown base keeps everything",
@@ -154,11 +154,13 @@ func TestMergeOneSidedEditWithoutTimestampChange(t *testing.T) {
 	assert.Equal(t, edited, Merge(base, edited, base))
 }
 
-func TestMergeSameTimePicksTheSameOnBothSides(t *testing.T) {
+func TestMergeSameTimeKeepsTheCopyOnDisk(t *testing.T) {
+	base := file(link("a", 0))
 	one := file(titled(link("a", 1), "one"))
 	two := file(titled(link("a", 1), "two"))
 
-	assert.Equal(t, encode(t, Merge(nil, one, two)), encode(t, Merge(nil, two, one)))
+	assert.Equal(t, two, Merge(base, one, two))
+	assert.Equal(t, one, Merge(base, two, one))
 }
 
 func TestMergeLeavesItsInputsAlone(t *testing.T) {

@@ -1308,6 +1308,37 @@ func TestStoreMergesOverwrittenFile(t *testing.T) {
 	assert.Contains(t, string(s.JSON()), "https://other.example")
 }
 
+func TestStoreKeepsChangesOnDiskAfterOwnEdit(t *testing.T) {
+	tests := []struct {
+		name          string
+		old, new      string
+		want, wantNot string
+	}{
+		{name: "edited by hand", old: "https://a.example", new: "https://z.example", want: "https://z.example", wantNot: "https://a.example"},
+		{name: "deleted elsewhere", want: `"bookmarks": []`, wantNot: testGUID},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, path := newTestStore(t, t.TempDir())
+			_, err := s.Pin(testGUID, true)
+			require.NoError(t, err)
+			disk := []byte("{\n  \"bookmarks\": []\n}\n")
+			if tc.old != "" {
+				disk = bytes.Replace(mustReadFile(t, path), []byte(tc.old), []byte(tc.new), 1)
+			}
+			require.NoError(t, os.WriteFile(path, disk, 0o600))
+			require.NoError(t, os.Chtimes(path, time.Time{}, time.Now().Add(time.Minute)))
+
+			s.Poll(slog.New(slog.DiscardHandler))
+
+			got := string(mustReadFile(t, path))
+			assert.Contains(t, got, tc.want)
+			assert.NotContains(t, got, tc.wantNot)
+			assert.NotContains(t, string(s.JSON()), tc.wantNot)
+		})
+	}
+}
+
 func TestStoreAddTagUndoesWhenWriteFails(t *testing.T) {
 	if os.Getuid() == 0 {
 		t.Skip("root can write to read-only directories")

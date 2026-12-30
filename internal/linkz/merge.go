@@ -14,12 +14,14 @@ import (
 //
 // Bookmarks are matched by GUID:
 //   - In both copies, keep the change if only one side differs from base.
-//     For competing edits or moves, the newer UpdatedAt wins. Equal times
-//     pick the same copy on every computer.
+//     For competing edits or moves, the newer UpdatedAt wins. On equal times
+//     theirs wins: an edit by hand leaves UpdatedAt alone.
 //   - New in one copy: kept.
-//   - Missing in one copy and unchanged since base in the other: deleted,
-//     so it goes. If the other copy changed it, it stays; a deleted bookmark
-//     can come back that way, as the file keeps no record of deletions.
+//   - In base but missing in theirs: deleted there, so it goes, even if ours
+//     changed it, as that change may be old and known to who deleted it.
+//   - In base but missing in ours: deleted here, so it goes, unless theirs
+//     changed it since; a deleted bookmark can come back that way, as the
+//     file keeps no record of deletions.
 //
 // Folders get the children of both copies, in theirs' order first. A
 // bookmark whose folder is gone moves to the top level. When theirs already
@@ -39,7 +41,9 @@ func Merge(base, ours, theirs *File) *File {
 	for g, on := range o.nodes {
 		// shortcut: without tombstones, a local addition deleted elsewhere can return.
 		// Revisit if deletions must always propagate across devices.
-		if _, ok := t.nodes[g]; !ok && !unchanged(b, on) {
+		_, inTheirs := t.nodes[g]
+		_, inBase := b.nodes[g]
+		if !inTheirs && !inBase {
 			picks[g] = on
 		} // else in theirs, or deleted on their side
 	}
@@ -137,10 +141,7 @@ func wins(base flatTree, ours, theirs node) bool {
 	if unchanged(base, theirs) {
 		return true
 	}
-	if c := stamp(ours.b).Compare(stamp(theirs.b)); c != 0 {
-		return c > 0
-	}
-	return bytes.Compare(ours.key, theirs.key) < 0
+	return stamp(ours.b).After(stamp(theirs.b))
 }
 
 // stamp is when b last changed: UpdatedAt, else CreatedAt.
