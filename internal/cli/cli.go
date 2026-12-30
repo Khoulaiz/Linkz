@@ -356,7 +356,7 @@ func newCommand(opts *options, version string, stdout, stderr io.Writer, logger 
 			if err != nil {
 				return err
 			}
-			settings, err := newConfigSettings(opts, posArgs)
+			settings, err := newConfigSettings(opts, posArgs, bookmarks)
 			if err != nil {
 				return err
 			}

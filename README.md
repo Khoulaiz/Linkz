@@ -292,6 +292,8 @@ Copy the **entire printed line** into `config.toml`, replacing any existing line
 
 **Encrypted bookmarks.** Set `linkz_file` first or pass the file explicitly, for example `Linkz -hash-password linkz_password ~/bookmarks/linkz.json`. Use the current password so Linkz can verify it and reuse the file's salt. For a custom config, run `Linkz -config /path/to/config.toml -hash-password linkz_password`. For a new file, generate the value once and use that same line on every computer sharing the file.
 
+**Change the file password.** Enter a new **Linkz file password** in the settings of the web page. Linkz encrypts the bookmark file with it and updates the config file. Then set the same password in the settings on every other computer that shares the file. Until you do, a running Linkz there shows its last bookmarks but refuses changes, and it cannot start again. If it no longer runs, create a new `linkz_password` line there as described above. Backups and older versions of the file still open with the old password. Changing `linkz_password` only in the config file does not change the password of the bookmark file.
+
 **Keep the output and config private.** The read and write values are [HTTP Digest hashes](https://www.rfc-editor.org/rfc/rfc7616.html#section-5.2). The admin and file values are salted PBKDF2 keys. These values still grant the corresponding access, including the ability to decrypt bookmarks. Use strong, unique passwords and keep the original file password in a password manager.
 
 ## Sharing the file between computers

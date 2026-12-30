@@ -277,9 +277,9 @@
 							<p class="flex gap-2 self-center card preset-tonal-warning p-2 text-xs" role="note">
 								<Icon icon={warningIcon} class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
 								<span>
-									Setting or changing this password encrypts the linkz file. If you share the file
-									with other Linkz servers through sync, they cannot read it any more until they use
-									the same password.
+									Setting or changing this password encrypts the linkz file with it. If you share
+									the file with other Linkz servers through sync, they cannot read it any more until
+									you set the same password there. Older copies and backups keep the old password.
 								</span>
 							</p>
 						{/snippet}

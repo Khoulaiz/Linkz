@@ -16,6 +16,7 @@ import (
 
 	"linkz/internal/linkz"
 	"linkz/internal/server"
+	"linkz/internal/vault"
 )
 
 // settingsKeys are the config file keys the settings dialog writes, in the
@@ -32,18 +33,20 @@ type configSettings struct {
 	overrides map[string]string
 	// argFile is the linkz file given as argument, or "" to use linkz_file.
 	argFile string
+	// bookmarks is the served linkz file.
+	bookmarks *store
 
 	mu sync.Mutex // serializes SaveSettings
 }
 
 // newConfigSettings returns the settings for opts, as parsed from the command
-// line and the config file, and the arguments posArgs.
-func newConfigSettings(opts *options, posArgs []string) (*configSettings, error) {
+// line and the config file, the arguments posArgs and the served bookmarks.
+func newConfigSettings(opts *options, posArgs []string, bookmarks *store) (*configSettings, error) {
 	path, err := absPath(opts.configPath)
 	if err != nil {
 		return nil, fmt.Errorf("config file: %w", err)
 	}
-	s := &configSettings{path: path, port: uint16(opts.port), overrides: map[string]string{}}
+	s := &configSettings{path: path, port: uint16(opts.port), overrides: map[string]string{}, bookmarks: bookmarks}
 	if opts.portArg {
 		s.overrides["port"] = "-port"
 	}
@@ -67,7 +70,9 @@ func (s *configSettings) Settings() (server.SettingsView, error) {
 }
 
 // SaveSettings implements server.Settings. It refuses settings Linkz could
-// not start with, such as a linkz_password that does not open the linkz file.
+// not start with, such as a linkz_password that does not open the linkz file,
+// unless the one in the config file does: then the linkz file is encrypted with
+// the new one.
 func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, error) {
 	c.LinkzFile = strings.TrimSpace(c.LinkzFile)
 	c.PollInterval = strings.TrimSpace(c.PollInterval)
@@ -94,10 +99,20 @@ func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, err
 			return server.SettingsView{}, fmt.Errorf("%w: %w", server.ErrInvalidSettings, err)
 		}
 	}
-	c.LinkzPassword, err = checkLinkzFile(cmp.Or(s.argFile, c.LinkzFile), c.LinkzPassword)
+	linkzFile, oldPassword := cmp.Or(s.argFile, c.LinkzFile), current["linkz_password"]
+	configValue, err := checkLinkzFile(linkzFile, c.LinkzPassword)
+	var newKey *vault.Key // set to change the password of the linkz file
+	if errors.Is(err, vault.ErrWrongPassword) && oldPassword != "" {
+		if _, oldErr := checkLinkzFile(linkzFile, oldPassword); oldErr == nil {
+			if newKey, err = vault.NewKey(c.LinkzPassword); err == nil {
+				configValue = newKey.ConfigValue()
+			}
+		}
+	}
 	if err != nil {
 		return server.SettingsView{}, err
 	}
+	c.LinkzPassword = configValue
 	data, err = setConfigValues(data, map[string]any{
 		"linkz_file":     c.LinkzFile,
 		"linkz_password": c.LinkzPassword,
@@ -119,11 +134,22 @@ func (s *configSettings) SaveSettings(c server.Config) (server.SettingsView, err
 	if resolved, err := filepath.EvalSymlinks(s.path); err == nil {
 		target = resolved
 	}
-	if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
-		return server.SettingsView{}, fmt.Errorf("create config directory: %w", err)
+	saveConfig := func() error {
+		if err := os.MkdirAll(filepath.Dir(target), 0o700); err != nil {
+			return fmt.Errorf("create config directory: %w", err)
+		}
+		if err := replaceFile(target, data, perm); err != nil {
+			return fmt.Errorf("write config file: %w", err)
+		}
+		return nil
 	}
-	if err := replaceFile(target, data, perm); err != nil {
-		return server.SettingsView{}, fmt.Errorf("write config file: %w", err)
+	if newKey != nil {
+		err = s.bookmarks.changePassword(linkzFile, oldPassword, newKey, saveConfig)
+	} else {
+		err = saveConfig()
+	}
+	if err != nil {
+		return server.SettingsView{}, err
 	}
 	return view, nil
 }

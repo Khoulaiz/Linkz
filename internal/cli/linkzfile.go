@@ -234,6 +234,52 @@ func (l linkzLock) rewrite(loaded *loadedFile, f *linkz.File) error {
 	return nil
 }
 
+// changePassword encrypts the linkz file at path, which oldPassword opens, with
+// key and calls saveConfig, which stores the new password. If that fails, the
+// file gets its old password back. If path is the served file, the store goes on
+// with the new password until Linkz restarts with the changed config file.
+func (s *store) changePassword(path, oldPassword string, key *vault.Key, saveConfig func() error) (err error) {
+	path, err = absPath(path)
+	if err != nil {
+		return fmt.Errorf("resolve linkz file: %w", err)
+	}
+	s.mu.Lock() // keeps Poll from reading the file with the old password
+	defer s.mu.Unlock()
+	lock := lockLinkzFile(path)
+	if lock.err != nil {
+		return lock.err
+	}
+	defer lock.release(&err)
+	// What is on disk, which may be newer than what is served.
+	loaded, data, err := readTarget(path, lock.target, oldPassword)
+	if err != nil {
+		return err
+	}
+	f, err := linkz.Parse(path, data)
+	if err != nil {
+		return fmt.Errorf("parse linkz file: %w", err)
+	}
+	if f.NeedsUpgrade() {
+		return linkz.ErrUpgradeRequired
+	}
+	if err := replaceFile(lock.target, key.Encrypt(data), loaded.Perm); err != nil {
+		return fmt.Errorf("encrypt linkz file with the new password: %w", err)
+	}
+	if err := saveConfig(); err != nil {
+		if loaded.Key != nil { // nil if the file has just been replaced by a plain one
+			data = loaded.Key.Encrypt(data)
+		}
+		if undoErr := replaceFile(lock.target, data, loaded.Perm); undoErr != nil {
+			return errors.Join(err, fmt.Errorf("the linkz file already has the new password: %w", undoErr))
+		}
+		return err
+	}
+	if path == s.loaded.Path {
+		s.password = key.ConfigValue()
+	}
+	return nil
+}
+
 // ErrLinkzFileChanged is returned when a change cannot be saved because the
 // linkz file was changed on disk after linkz read it and cannot be read now.
 var ErrLinkzFileChanged = fmt.Errorf("%w: the linkz file was changed on disk; try again once it is reloaded", server.ErrConflict)
@@ -257,7 +303,7 @@ func stampOf(info iofs.FileInfo, err error) fileStamp {
 // changes made by others are merged in by Poll (see linkz.Merge). It is safe
 // for concurrent use.
 type store struct {
-	mu     sync.Mutex // guards loaded, base and seen; writers of served hold it
+	mu     sync.Mutex // guards loaded, base, password and seen; writers of served hold it
 	loaded *loadedFile
 	// base is the linkz file as last read from disk; changes made since are
 	// ours, for linkz.Merge.

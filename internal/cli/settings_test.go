@@ -1,6 +1,8 @@
 package cli
 
 import (
+	"fmt"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"testing"
@@ -9,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"linkz/internal/server"
+	"linkz/internal/vault"
 )
 
 func TestSetConfigValues(t *testing.T) {
@@ -174,7 +177,7 @@ func TestSettingsOverrides(t *testing.T) {
 			// Set in the config file only, so no override.
 			opts, err := parseCLI(t, map[string]string{".config/linkz/config.toml": "port = 7000\nbindExtern = true\n"}, tc.args...)
 			require.NoError(t, err)
-			s, err := newConfigSettings(&opts, tc.pos)
+			s, err := newConfigSettings(&opts, tc.pos, nil)
 			require.NoError(t, err)
 			assert.Equal(t, tc.want, s.overrides)
 		})
@@ -196,4 +199,126 @@ func TestAdminPasswordConfigOnly(t *testing.T) {
 	opts, err := parseCLI(t, nil, "-config", s.path)
 	require.NoError(t, err)
 	assert.Equal(t, "private-secret", opts.adminPassword)
+}
+
+// newEncryptedSettings returns the settings of a server that runs with a
+// linkz file encrypted with the password "old", its store and both paths.
+func newEncryptedSettings(t *testing.T) (settings *configSettings, bookmarks *store, linkzFile string) {
+	t.Helper()
+	dir := t.TempDir()
+	linkzFile = filepath.Join(dir, "linkz.json")
+	require.NoError(t, os.WriteFile(linkzFile, []byte(linkzJSON("https://a.example")), 0o600))
+	loaded, err := loadLinkzFile(linkzFile, "old")
+	require.NoError(t, err)
+	bookmarks, err = newStore(loaded, "old")
+	require.NoError(t, err)
+	settings = &configSettings{path: filepath.Join(dir, "config.toml"), bookmarks: bookmarks}
+	config := fmt.Sprintf("linkz_file = %q\nlinkz_password = %q\n", filepath.ToSlash(linkzFile), loaded.Key.ConfigValue())
+	require.NoError(t, os.WriteFile(settings.path, []byte(config), 0o600))
+	return settings, bookmarks, linkzFile
+}
+
+func TestSaveSettingsChangesLinkzPassword(t *testing.T) {
+	s, bookmarks, linkzFile := newEncryptedSettings(t)
+	// Another computer added a bookmark that is not loaded here yet.
+	other, err := loadLinkzFile(linkzFile, "old")
+	require.NoError(t, err)
+	otherStore, err := newStore(other, "old")
+	require.NoError(t, err)
+	_, err = otherStore.AddLink("", "", "https://other.example", "", nil, "")
+	require.NoError(t, err)
+	events, cancel := bookmarks.Subscribe()
+	defer cancel()
+
+	view, err := s.SaveSettings(server.Config{LinkzFile: linkzFile, LinkzPassword: "new", Favicons: true})
+
+	require.NoError(t, err)
+	assert.Equal(t, keepPassword, view.Config.LinkzPassword)
+	_, _, err = readLinkzFile(linkzFile, "old")
+	require.ErrorIs(t, err, vault.ErrWrongPassword)
+	_, data, err := readLinkzFile(linkzFile, "new")
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "https://other.example", "the file on disk is kept, not the loaded one")
+
+	// Linkz starts with the saved config.
+	opts, err := parseCLI(t, nil, "-config", s.path)
+	require.NoError(t, err)
+	assert.NotContains(t, opts.linkzPassword, "new", "only the derived key is saved")
+	_, err = loadLinkzFile(opts.linkzFile, opts.linkzPassword)
+	require.NoError(t, err)
+
+	// Until it restarts, the running server goes on with the new password.
+	bookmarks.Poll(slog.New(slog.DiscardHandler))
+	assert.Equal(t, server.Event{Type: server.EventReload}, <-events, "no warning")
+	_, err = bookmarks.AddLink("", "", "https://later.example", "", nil, "")
+	require.NoError(t, err)
+	_, data, err = readLinkzFile(linkzFile, "new")
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "https://later.example")
+
+	// The other computer only needs the new password in its settings.
+	otherSettings := &configSettings{path: filepath.Join(t.TempDir(), "config.toml"), bookmarks: otherStore}
+	before := mustReadFile(t, linkzFile)
+	_, err = otherSettings.SaveSettings(server.Config{LinkzFile: linkzFile, LinkzPassword: "new"})
+	require.NoError(t, err)
+	assert.Equal(t, before, mustReadFile(t, linkzFile), "the file has the password already")
+}
+
+func TestSaveSettingsKeepsOldLinkzPasswordOnFailure(t *testing.T) {
+	tests := []struct {
+		name    string
+		prepare func(t *testing.T, s *configSettings, linkzFile string)
+	}{
+		{
+			name: "config file cannot be written",
+			prepare: func(t *testing.T, s *configSettings, _ string) {
+				if os.Getuid() == 0 {
+					t.Skip("root can write to read-only directories")
+				}
+				dir := filepath.Join(t.TempDir(), "ro")
+				require.NoError(t, os.Mkdir(dir, 0o700))
+				path := filepath.Join(dir, "config.toml")
+				require.NoError(t, os.WriteFile(path, mustReadFile(t, s.path), 0o600))
+				require.NoError(t, os.Chmod(dir, 0o500))
+				t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+				s.path = path
+			},
+		},
+		{
+			name: "linkz file has a third password",
+			prepare: func(t *testing.T, _ *configSettings, linkzFile string) {
+				require.NoError(t, os.WriteFile(linkzFile, []byte(linkzJSON("https://a.example")), 0o600))
+				_, err := loadLinkzFile(linkzFile, "third")
+				require.NoError(t, err)
+			},
+		},
+		{
+			name: "linkz file needs a newer Linkz",
+			prepare: func(t *testing.T, s *configSettings, linkzFile string) {
+				data := s.bookmarks.loaded.Key.Encrypt([]byte(`{"minWriterVersion":99,"bookmarks":[]}`))
+				require.NoError(t, os.WriteFile(linkzFile, data, 0o600))
+			},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			s, bookmarks, linkzFile := newEncryptedSettings(t)
+			tc.prepare(t, s, linkzFile)
+			config := mustReadFile(t, s.path)
+			loaded, before, err := readLinkzFile(linkzFile, "old")
+			if err != nil {
+				loaded, before, err = readLinkzFile(linkzFile, "third")
+			}
+			require.NoError(t, err)
+
+			_, err = s.SaveSettings(server.Config{LinkzFile: linkzFile, LinkzPassword: "new"})
+
+			require.Error(t, err)
+			assert.Equal(t, config, mustReadFile(t, s.path))
+			_, after, err := readLinkzFile(linkzFile, loaded.Key.ConfigValue())
+			require.NoError(t, err, "the file keeps its password")
+			assert.Equal(t, before, after)
+			assert.Equal(t, "old", bookmarks.password)
+		})
+	}
 }
