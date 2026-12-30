@@ -617,3 +617,19 @@ func TestUICannotBeFramed(t *testing.T) {
 		assert.Equal(t, "frame-ancestors 'self'", rec.Header().Get("Content-Security-Policy"))
 	}
 }
+
+func TestUICachesOnlyHashedFiles(t *testing.T) {
+	h := uiHandler(testUI)
+	for path, want := range map[string]string{
+		"/_app/immutable/entry/app.js": "public, max-age=31536000, immutable",
+		"/_app/immutable/nope.css":     "",
+		"/_app/immutable/entry/":       "",
+		"/robots.txt":                  "",
+		"/":                            "",
+		"/some-folder":                 "",
+	} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		assert.Equal(t, want, rec.Header().Get("Cache-Control"), path)
+	}
+}

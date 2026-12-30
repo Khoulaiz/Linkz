@@ -375,6 +375,12 @@ func uiHandler(ui fs.FS) http.Handler {
 		// Other sites must not show the UI in a frame and trick users into clicks.
 		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
+		// The names of these files change with their content.
+		if strings.HasPrefix(name, "_app/immutable/") {
+			if info, err := fs.Stat(ui, name); err == nil && !info.IsDir() {
+				w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			}
+		}
 		if name != "" && path.Ext(name) == "" {
 			if _, err := fs.Stat(ui, name); errors.Is(err, fs.ErrNotExist) {
 				http.ServeFileFS(w, r, ui, UIFallback)
