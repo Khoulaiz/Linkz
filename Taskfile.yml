@@ -4,7 +4,6 @@ includes:
   frontend: frontend/Frontend.yml
 
 vars:
-  GOLANGCI_VERSION: v2.12.2
   # goreleaser has its own go.mod, so its many dependencies stay out of Linkz's.
   GORELEASER: go tool -modfile=tools/goreleaser/go.mod goreleaser
 
