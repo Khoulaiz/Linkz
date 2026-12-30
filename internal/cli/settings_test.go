@@ -219,6 +219,7 @@ func newEncryptedSettings(t *testing.T) (settings *configSettings, bookmarks *st
 }
 
 func TestSaveSettingsChangesLinkzPassword(t *testing.T) {
+	t.Parallel() // deriving keys is slow
 	s, bookmarks, linkzFile := newEncryptedSettings(t)
 	// Another computer added a bookmark that is not loaded here yet.
 	other, err := loadLinkzFile(linkzFile, "old")
@@ -241,10 +242,11 @@ func TestSaveSettingsChangesLinkzPassword(t *testing.T) {
 	assert.Contains(t, string(data), "https://other.example", "the file on disk is kept, not the loaded one")
 
 	// Linkz starts with the saved config.
-	opts, err := parseCLI(t, nil, "-config", s.path)
+	// Not with parseCLI: it sets HOME, which a parallel test may not.
+	saved, err := s.values([]byte(mustReadFile(t, s.path)))
 	require.NoError(t, err)
-	assert.NotContains(t, opts.linkzPassword, "new", "only the derived key is saved")
-	_, err = loadLinkzFile(opts.linkzFile, opts.linkzPassword)
+	assert.NotContains(t, saved["linkz_password"], "new", "only the derived key is saved")
+	_, err = loadLinkzFile(saved["linkz_file"], saved["linkz_password"])
 	require.NoError(t, err)
 
 	// Until it restarts, the running server goes on with the new password.
@@ -265,6 +267,7 @@ func TestSaveSettingsChangesLinkzPassword(t *testing.T) {
 }
 
 func TestSaveSettingsKeepsOldLinkzPasswordOnFailure(t *testing.T) {
+	t.Parallel() // deriving keys is slow
 	tests := []struct {
 		name    string
 		prepare func(t *testing.T, s *configSettings, linkzFile string)
@@ -302,6 +305,7 @@ func TestSaveSettingsKeepsOldLinkzPasswordOnFailure(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			s, bookmarks, linkzFile := newEncryptedSettings(t)
 			tc.prepare(t, s, linkzFile)
 			config := mustReadFile(t, s.path)
