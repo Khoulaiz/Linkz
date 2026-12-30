@@ -606,3 +606,14 @@ func TestPinEndpoint(t *testing.T) {
 		})
 	}
 }
+
+func TestUICannotBeFramed(t *testing.T) {
+	ui := fstest.MapFS{"index.html": {Data: []byte("index")}, UIFallback: {Data: []byte("fallback")}}
+	h := uiHandler(ui)
+	for _, path := range []string{"/", "/some-folder"} {
+		rec := httptest.NewRecorder()
+		h.ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, path, nil))
+		assert.Equal(t, http.StatusOK, rec.Code)
+		assert.Equal(t, "frame-ancestors 'self'", rec.Header().Get("Content-Security-Policy"))
+	}
+}

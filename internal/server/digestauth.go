@@ -124,7 +124,7 @@ func CanWrite(ctx context.Context) bool {
 
 // checkDigest returns the user of a valid Digest Authorization header in r,
 // or "". stale is true when the credentials were right but the nonce has
-// expired; user is "" then.
+// expired or is not from this process; user is "" then.
 func checkDigest(r *http.Request, key []byte, ha1 map[string]map[string]string, now time.Time, logger *slog.Logger) (user string, stale bool) {
 	scheme, rest, found := strings.Cut(r.Header.Get("Authorization"), " ")
 	if !found || !strings.EqualFold(scheme, "Digest") {
@@ -159,11 +159,9 @@ func checkDigest(r *http.Request, key []byte, ha1 map[string]map[string]string, 
 	// shortcut: nc is not tracked, so a captured request can be replayed
 	// until its nonce expires; track nonce counts if that ever matters.
 	valid, expired := checkNonce(key, p["nonce"], now)
-	if !valid {
-		logger.Warn("rejected forged nonce", "remote", r.RemoteAddr)
-		return "", false
-	}
-	if expired {
+	// The password is right, so ask for a new nonce only. An invalid one is
+	// usually from before a restart.
+	if !valid || expired {
 		return "", true
 	}
 	return p["username"], false

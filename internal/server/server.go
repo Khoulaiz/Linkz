@@ -372,6 +372,8 @@ func writeJSON(w http.ResponseWriter, status int, v any, logger *slog.Logger) {
 func uiHandler(ui fs.FS) http.Handler {
 	files := http.FileServerFS(ui)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Other sites must not show the UI in a frame and trick users into clicks.
+		w.Header().Set("Content-Security-Policy", "frame-ancestors 'self'")
 		name := strings.TrimPrefix(path.Clean(r.URL.Path), "/")
 		if name != "" && path.Ext(name) == "" {
 			if _, err := fs.Stat(ui, name); errors.Is(err, fs.ErrNotExist) {

@@ -77,7 +77,8 @@ func TestDigestAuth(t *testing.T) {
 		{name: "algorithm mismatch", edit: func(c *digestCreds) { c.sendAlg = "MD5" }, want: http.StatusUnauthorized},
 		{name: "qop auth-int", edit: func(c *digestCreds) { c.qop = "auth-int" }, want: http.StatusUnauthorized},
 		{name: "uri of other resource", edit: func(c *digestCreds) { c.uri = "/ui/" }, want: http.StatusUnauthorized},
-		{name: "forged nonce", edit: func(c *digestCreds) { c.nonce = "1767268800.forged" }, want: http.StatusUnauthorized},
+		{name: "nonce from before a restart", edit: func(c *digestCreds) { c.nonce = "1767268800.forged" }, want: http.StatusUnauthorized, wantStale: true},
+		{name: "forged nonce with wrong password", edit: func(c *digestCreds) { c.nonce, c.pass = "1767268800.forged", "wrong" }, want: http.StatusUnauthorized},
 		{name: "expired nonce", later: NonceLifetime + time.Second, want: http.StatusUnauthorized, wantStale: true},
 		{name: "expired nonce with wrong password", edit: func(c *digestCreds) { c.pass = "wrong" }, later: NonceLifetime + time.Second, want: http.StatusUnauthorized},
 	}
