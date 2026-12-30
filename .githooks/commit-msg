@@ -1,5 +1,5 @@
 #!/bin/sh
-# Rejects commit messages that break the commit rules in CLAUDE.md.
+# Rejects commit messages that break the commit rules in AGENTS.md.
 # Turn it on once per clone with: task hooks:install
 export LC_ALL=C
 
