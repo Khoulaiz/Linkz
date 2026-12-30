@@ -6,6 +6,7 @@
 		expiredBookmarks,
 		hostname,
 		localDay,
+		openable,
 		type LinkzFile
 	} from '#lib/linkz.ts';
 	import ExpireField from './ExpireField.svelte';
@@ -101,7 +102,13 @@
 			<div class="space-y-1" role="status">
 				<h2 id="expired-heading" class="h5">Do you still need this bookmark?</h2>
 				<p class="break-words">
-					<a href={url} target="_blank" rel="noopener noreferrer" class="anchor" title={url}>
+					<a
+						href={openable(url)}
+						target="_blank"
+						rel="noopener noreferrer"
+						class="anchor"
+						title={url}
+					>
 						{title || hostname(url)}
 					</a>
 				</p>

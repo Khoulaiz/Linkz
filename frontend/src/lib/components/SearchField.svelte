@@ -7,7 +7,7 @@
 	import { afterNavigate } from '$app/navigation';
 	import { page } from '$app/state';
 	import { linkzData, search } from '#lib/data.svelte.ts';
-	import { filterBookmarks, findFolder, links, parseQuery } from '#lib/linkz.ts';
+	import { findFolder, matchingUrls, parseQuery } from '#lib/linkz.ts';
 
 	const delay = 200; // ms after the last key stroke
 	const maxTabs = 10; // more tabs than this need a confirmation
@@ -26,16 +26,6 @@
 		else timer = setTimeout(() => (search.query = search.text), delay);
 	}
 
-	/** matchingUrls returns the URLs of the bookmarks the current search text shows on this page. */
-	function matchingUrls(): string[] {
-		const terms = parseQuery(search.text);
-		const file = linkzData.file;
-		if (!terms.length || !file) return [];
-		const id = page.params.id;
-		const scope = id ? (findFolder(file.bookmarks, id)?.children ?? []) : file.bookmarks;
-		return links(filterBookmarks(scope, terms)).map((b) => b.url!);
-	}
-
 	function openTabs(urls: string[]) {
 		blocked = 0;
 		for (const url of urls) {
@@ -51,7 +41,10 @@
 		if (e.key !== 'Enter' || e.isComposing) return;
 		e.preventDefault();
 		apply(true);
-		const urls = matchingUrls();
+		const urls = matchingUrls(linkzData.file?.bookmarks ?? [], parseQuery(search.text), {
+			pinned: page.route.id === '/pinned',
+			folder: page.params.id
+		});
 		if (urls.length === 0) return;
 		if (urls.length === 1 && !e.shiftKey) location.assign(urls[0]);
 		else if (urls.length > maxTabs) pending = urls;

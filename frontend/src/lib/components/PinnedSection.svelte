@@ -2,7 +2,14 @@
 	import Icon from '@iconify/svelte';
 	import pinIcon from '@iconify-icons/lucide/pin';
 	import { drag, linkzData, pinnedTitles, search, sorting } from '#lib/data.svelte.ts';
-	import { filterBookmarks, hostname, siteOf, sortLinks, type Bookmark } from '#lib/linkz.ts';
+	import {
+		filterBookmarks,
+		hostname,
+		openable,
+		siteOf,
+		sortLinks,
+		type Bookmark
+	} from '#lib/linkz.ts';
 	import Favicon from './Favicon.svelte';
 	import Highlight from './Highlight.svelte';
 
@@ -39,7 +46,7 @@
 				{@const title = bookmark.title || hostname(url)}
 				<li class="max-w-full">
 					<a
-						href={url}
+						href={openable(url)}
 						target="_blank"
 						rel="noopener noreferrer"
 						class="flex h-8 max-w-48 min-w-8 items-center justify-center gap-1.5 rounded-base px-1.5 text-sm hover:preset-tonal-primary"

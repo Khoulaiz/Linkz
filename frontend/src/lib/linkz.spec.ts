@@ -37,6 +37,8 @@ import {
 	parseQuery,
 	saveTag,
 	usedTags,
+	matchingUrls,
+	openable,
 	parentGuid,
 	folderPaths,
 	type Bookmark
@@ -535,6 +537,36 @@ describe('links', () => {
 		];
 		expect(links(tree).map((b) => b.title)).toEqual(['a', 'f', 'b', 'c']);
 		expect(links([])).toEqual([]);
+	});
+});
+
+describe('openable', () => {
+	it.each([
+		['https://a.example', 'https://a.example'],
+		['chrome://bookmarks', 'chrome://bookmarks'],
+		['not a url', 'not a url'],
+		['javascript:alert(1)', undefined],
+		[' JavaScript:alert(1)', undefined],
+		['java\nscript:alert(1)', undefined]
+	])('%j', (url, want) => {
+		expect(openable(url)).toBe(want);
+	});
+});
+
+describe('matchingUrls', () => {
+	const file: Bookmark[] = [
+		{ title: 'word', url: 'https://pinned.example', tags: ['pin'] },
+		{ title: 'word', url: 'javascript:alert(1)' },
+		{ guid: 'f', title: 'Folder', children: [{ title: 'word', url: 'https://inside.example' }] }
+	];
+	it.each<[string, string, Parameters<typeof matchingUrls>[2], string[]]>([
+		['all bookmarks, no scripts', 'word', {}, ['https://pinned.example', 'https://inside.example']],
+		['only pinned ones', 'word', { pinned: true }, ['https://pinned.example']],
+		['only those in the folder', 'word', { folder: 'f' }, ['https://inside.example']],
+		['unknown folder', 'word', { folder: 'x' }, []],
+		['no search', '', {}, []]
+	])('%s', (_, query, page, want) => {
+		expect(matchingUrls(file, parseQuery(query), page)).toEqual(want);
 	});
 });
 

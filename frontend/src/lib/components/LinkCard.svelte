@@ -8,6 +8,7 @@
 		hostname,
 		isPinned,
 		localDay,
+		openable,
 		pinBookmark,
 		saveTag,
 		siteOf,
@@ -81,7 +82,7 @@
 		{/if}
 	{/key}
 	<a
-		href={url}
+		href={openable(url)}
 		target="_blank"
 		rel="noopener noreferrer"
 		class="flex flex-col gap-0.5 after:absolute after:inset-0 after:rounded-container"

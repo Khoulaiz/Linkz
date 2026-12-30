@@ -55,20 +55,41 @@ function reload(): void {
  * "reload" loads the file again, "warning" shows a toast. The browser
  * reconnects by itself; the file is loaded again then, as it may have
  * changed meanwhile.
+ *
+ * A hidden page does not listen: browsers allow only about six connections
+ * to a server, so more open tabs than that would block each other.
  */
 function listen(): void {
-	const events = new EventSource('/events');
-	let opened = false;
-	events.addEventListener('open', () => {
-		if (opened) reload();
-		opened = true;
-	});
-	events.addEventListener('reload', reload);
-	events.addEventListener('warning', (e) => {
-		const { message } = JSON.parse((e as MessageEvent<string>).data) as { message: string };
-		// Stays until closed: the file stays broken until someone fixes it.
-		toaster.warning({ title: 'Linkz file', description: message, duration: Infinity });
-	});
+	let events: EventSource | undefined;
+	/** missed tells that the file may have changed while nothing listened. */
+	let missed = document.hidden;
+	function follow() {
+		if (document.hidden) {
+			events?.close();
+			events = undefined;
+			return;
+		}
+		if (events) return;
+		events = new EventSource('/events');
+		events.addEventListener('open', () => {
+			if (missed) reload();
+			missed = true;
+		});
+		events.addEventListener('reload', reload);
+		events.addEventListener('warning', (e) => {
+			const { message } = JSON.parse((e as MessageEvent<string>).data) as { message: string };
+			// Stays until closed: the file stays broken until someone fixes it.
+			// The id keeps the server's repeat after a reconnect from adding another.
+			toaster.warning({
+				id: 'linkz-file',
+				title: 'Linkz file',
+				description: message,
+				duration: Infinity
+			});
+		});
+	}
+	document.addEventListener('visibilitychange', follow);
+	follow();
 }
 
 /** loadOnce fetches /data the first time it is called and follows changes to it. */

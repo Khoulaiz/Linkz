@@ -578,6 +578,30 @@ export function links(bookmarks: Bookmark[]): Bookmark[] {
 }
 
 /**
+ * openable returns url, or undefined for a script (javascript:), which would
+ * run as part of Linkz. The server refuses to add one, but a file can hold it.
+ */
+export function openable(url: string): string | undefined {
+	return URL.canParse(url) && new URL(url).protocol === 'javascript:' ? undefined : url;
+}
+
+/**
+ * matchingUrls returns the URLs of the bookmarks that match terms on a page:
+ * the Pinned page, the page of the folder with key folder, or else all bookmarks.
+ */
+export function matchingUrls(
+	bookmarks: Bookmark[],
+	terms: Term[],
+	{ pinned = false, folder }: { pinned?: boolean; folder?: string } = {}
+): string[] {
+	if (!terms.length) return [];
+	let scope = bookmarks;
+	if (pinned) scope = pinnedBookmarks(bookmarks);
+	else if (folder) scope = findFolder(bookmarks, folder)?.children ?? [];
+	return links(filterBookmarks(scope, terms)).flatMap((b) => openable(b.url!) ?? []);
+}
+
+/**
  * usedTags returns the tags of bookmarks at every depth, sorted, each with
  * the number of bookmarks and folders that have it.
  */
